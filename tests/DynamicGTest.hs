@@ -17,11 +17,11 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
--- Unboxed and list instances of Vector: over random views, but for
--- prop_shortRows, over views of short rows, and prop_rotate; with Int elements,
--- and Word8 ones at Storable and Unboxed, but for prop_allSameA, whose elements
--- are Doubles.  The list instance runs the generic code with the lists' own
--- methods.
+-- Unboxed and list instances of Vector: over random views, but for prop_rotate,
+-- prop_shortRows, over views of short rows, and prop_ravelOuter, over arrays
+-- of fixed inner shapes; with Int elements, and Word8 ones at Storable and
+-- Unboxed, but for prop_allSameA, whose elements are Doubles.  The list
+-- instance runs the generic code with the lists' own methods.
 module DynamicGTest(test) where
 
 import Data.Array.DynamicG
@@ -88,6 +88,9 @@ backend nan vectorInstance n = testGroup n $
   ] ++
   [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
   [ testPropertyN "prop_show" (prop_show @v @a)
+  , testPropertyN "prop_rerank" (prop_rerank @v @a)
+  , testPropertyN "prop_ravel" (prop_ravel @v @a)
+  , testPropertyN "prop_ravelOuter" (prop_ravelOuter @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   ]
 
@@ -344,6 +347,69 @@ prop_share v =
 prop_show :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
              View -> Property
 prop_show v = forAllView v $ \ (x :: Array v a) -> read (show x) === x
+
+-- rerank applies its function to each subarray below the first n dimensions,
+-- rerank2 to each pair of them, of the array with itself and with three times
+-- it laid out in the reverse order of its dimensions, unravel lists the
+-- subarrays below the first dimension and ravel puts them back.  Where one
+-- of those dimensions is empty, all three fail.
+prop_rerank :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+               View -> Property
+prop_rerank v =
+  let x = mkViewUpTo v :: Array v a
+      xsh = shapeL x
+      u = unravel x :: Array V.Vector (Array v a)
+      unravelled = case xsh of
+        [] -> property True
+        0 : _ -> failsWith "rerank: empty list" u
+        s : _ -> map (\ a -> toList a) (toList u)
+                 === [ toList (index x i) | i <- [0 .. s - 1] ]
+                 .&&. ravel u === x
+  in  unravelled .&&. forAll (choose (0, length xsh)) (\ n ->
+      let (osh, ish) = splitAt n xsh
+          double a = reshape [product (shapeL a)] (mapA (* 2) a)
+          rr = rerank n double x
+          y = reversedLayout (mapA (* 3) x)
+          l = toList x
+          l2 = map (* 2) l
+      in  if product osh == 0
+          then failsWith "rerank: empty list" rr
+               .&&. failsWith "rerank2: empty list"
+                              (rerank2 n (\ a b -> zipWithA (+) a b) x x)
+          else shapeL rr === osh ++ [product ish] .&&. toList rr === l2
+               .&&. toList (rerank2 n (\ a b -> zipWithA (+) a b) x x) === l2
+               .&&. toList (rerank2 n (\ a b -> zipWithA (-) a b) x y)
+                    === map (* (-2)) l
+               .&&. toList (rerank2 n (\ a b -> zipWithA (-) a b) y x) === l2)
+
+-- ravel fails on an outer array of none, and on arrays of differing shapes,
+-- naming every array's shape.
+prop_ravel :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+              View -> Property
+prop_ravel v =
+  let x = mkViewUpTo v :: Array v a
+      y = reshape [product (shapeL x), 1] x
+      msg = "ravel: non-conforming inner dimensions: "
+        ++ show [shapeL x, shapeL x, shapeL y]
+  in  failsWith "ravel: empty array"
+                (ravel (fromList [0] [] :: Array V.Vector (Array v a)))
+      .&&. (if shapeL x == shapeL y then property True
+            else failsWith msg (ravel (fromList [3] [x, x, y]
+                                         :: Array V.Vector (Array v a))))
+
+-- ravel of an outer array at stride 1 from offset 1 to short of its end, at
+-- stride -1 and at stride 2 gives the view of the array that slice, rev and
+-- stride give, with inner arrays of rank 1 and 2, empty ones among them.
+prop_ravelOuter :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+                   Property
+prop_ravelOuter =
+  forAll (choose (4, 6)) $ \ s ->
+  forAll (elements [[2], [0], [2, 3], [3, 0]]) $ \ ish ->
+  let x = fromList (s : ish) (upTo (s * product ish)) :: Array v a
+      u = unravel x :: Array V.Vector (Array v a)
+  in  ravel (slice [(1, s - 2)] u) === slice [(1, s - 2)] x
+      .&&. ravel (rev [0] u) === rev [0] x
+      .&&. ravel (stride [2] u) === stride [2] x
 
 -- A call of rotate on an array of shape osh ++ h : t, rotating it k times
 -- along dimension length osh.
