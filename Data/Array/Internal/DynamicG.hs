@@ -80,6 +80,9 @@ instance (Vector v, Ord a, Ord (v a), VecElem v a) => Ord (Array v a) where
 instance (Vector v, Pretty a, VecElem v a) => Pretty (Array v a) where
   pPrintPrec l p (A sh t) = ppT l p sh t
 
+-- | rnf evaluates the array's fields, the vector by the vector's own rnf: at
+-- Data.Vector every element, those outside the view included, where the boxed
+-- modules' rnf evaluates the elements of the view alone.
 instance (NFData (v a)) => NFData (Array v a)
 
 -- | The number of elements in the array.
@@ -193,7 +196,8 @@ reshape sh (A sh' t@(T ost oo v))
   where n : st = getStridesT sh
         n' = product sh'
 
--- | Change the size of dimensions with size 1.  These dimension can be changed to any size.
+-- | Change the size of dimensions with size 1.  These dimensions can be changed
+-- to any size.
 -- All other dimensions must remain the same.
 -- O(1) time.
 {-# INLINE stretch #-}
@@ -232,7 +236,7 @@ unScalar (A [] t) = unScalarT t
 unScalar (A sh _) = error $ "unScalar: not a scalar " ++ show sh
 
 -- | Make an array with all elements having the same value.
--- O(1) time
+-- O(1) time.
 {-# INLINE constant #-}
 constant :: (HasCallStack, Vector v, VecElem v a) => ShapeL -> a -> Array v a
 constant sh | badShape sh = error $ "constant: bad shape " ++ show sh
@@ -491,7 +495,7 @@ rotate d k a@(A sh at)
 -- The first argument is a list of (offset, length) pairs.
 -- The length of the slicing argument must not exceed the rank of the array.
 -- The extracted slice must fall within the array dimensions.
--- E.g. @slice [1,2] (fromList [4] [1,2,3,4]) == [2,3]@.
+-- E.g. @slice [(1,2)] (fromList [4] [1,2,3,4]) == fromList [2] [2,3]@.
 -- O(1) time.
 {-# INLINE slice #-}
 slice :: (HasCallStack) => [(Int, Int)] -> Array v a -> Array v a
@@ -529,6 +533,7 @@ rerank n f (A sh t) | n < 0 || n > length sh =
   subArraysT osh t
   where (osh, ish) = splitAt n sh
 
+-- Over an empty outer dimension there is no array to take the inner shape from.
 -- The errors name the operation given first, which calls it.
 ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
               String -> ShapeL -> [Array v a] -> Array v a
@@ -627,6 +632,9 @@ productA :: (Vector v, VecElem v a, Num a) => Array v a -> a
 productA (A sh t) = productT sh t
 
 -- | Maximum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
 maximumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array v a -> a
@@ -634,6 +642,9 @@ maximumA a@(A sh t) | size a > 0 = maximumT sh t
                     | otherwise  = error $ "maximumA: empty array " ++ show sh
 
 -- | Minimum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
 minimumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array v a -> a
@@ -674,7 +685,7 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
                                                 | i <- [0 .. r - 1] ] t
   where r = length sh
 
--- | Update the array at the specified indicies to the associated value.
+-- | Update the array at the specified indices to the associated value.
 -- Fails if an index is out of bounds or not of the array's rank.
 -- With no updates, the result is the array itself, sharing its vector; 'force'
 -- copies it out.

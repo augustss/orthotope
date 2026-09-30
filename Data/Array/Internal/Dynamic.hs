@@ -204,7 +204,8 @@ force = A . G.force . unA
 reshape :: (HasCallStack) => ShapeL -> Array a -> Array a
 reshape s = A . G.reshape s . unA
 
--- | Change the size of dimensions with size 1.  These dimension can be changed to any size.
+-- | Change the size of dimensions with size 1.  These dimensions can be changed
+-- to any size.
 -- All other dimensions must remain the same.
 -- O(1) time.
 stretch :: (HasCallStack) => ShapeL -> Array a -> Array a
@@ -227,7 +228,7 @@ unScalar :: (HasCallStack) => Array a -> a
 unScalar = G.unScalar . unA
 
 -- | Make an array with all elements having the same value.
--- O(1) time
+-- O(1) time.
 constant :: (HasCallStack) => ShapeL -> a -> Array a
 constant sh = A . G.constant sh
 
@@ -358,7 +359,7 @@ rotate d k = A . G.rotate d k . unA
 -- The first argument is a list of (offset, length) pairs.
 -- The length of the slicing argument must not exceed the rank of the array.
 -- The extracted slice must fall within the array dimensions.
--- E.g. @slice [1,2] (fromList [4] [1,2,3,4]) == [2,3]@.
+-- E.g. @slice [(1,2)] (fromList [4] [1,2,3,4]) == fromList [2] [2,3]@.
 -- O(1) time.
 slice :: (HasCallStack) => [(Int, Int)] -> Array a -> Array a
 slice ss = A . G.slice ss . unA
@@ -396,13 +397,13 @@ rev rs = A . G.rev rs . unA
 reduce :: (a -> a -> a) -> a -> Array a -> Array a
 reduce f z = A . G.reduce f z . unA
 
--- | Constrained version of 'foldr' for Arrays.
+-- | 'foldr' for Arrays, as the modules with constrained elements have it.
 --
 -- Note that this 'Array' actually has 'Traversable' anyway.
 foldrA :: (a -> b -> b) -> b -> Array a -> b
 foldrA f z = G.foldrA f z . unA
 
--- | Constrained version of 'traverse' for Arrays.
+-- | 'traverse' for Arrays, as the modules with constrained elements have it.
 --
 -- Note that this 'Array' actually has 'Traversable' anyway.
 traverseA :: forall a b f . Applicative f
@@ -426,12 +427,18 @@ productA :: (Num a) => Array a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
 maximumA :: (HasCallStack, Ord a) => Array a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
 minimumA :: (HasCallStack, Ord a) => Array a -> a
@@ -457,7 +464,7 @@ broadcast :: (HasCallStack) =>
              [Int] -> ShapeL -> Array a -> Array a
 broadcast ds sh = A . G.broadcast ds sh . unA
 
--- | Update the array at the specified indicies to the associated value.
+-- | Update the array at the specified indices to the associated value.
 -- Fails if an index is out of bounds or not of the array's rank.
 -- With no updates, the result is the array itself, sharing its vector; 'force'
 -- copies it out.

@@ -92,12 +92,14 @@ instance (Vector v, Ord a, Ord (v a), VecElem v a) => Ord (Array n v a) where
 instance (Vector v, Pretty a, VecElem v a) => Pretty (Array n v a) where
   pPrintPrec l p (A sh t) = ppT l p sh t
 
+-- | rnf evaluates the array's fields, the vector by the vector's own rnf: at
+-- Data.Vector every element, those outside the view included, where the boxed
+-- modules' rnf evaluates the elements of the view alone.
 instance (NFData (v a)) => NFData (Array n v a) where
   rnf (A sh v) = rnf sh `seq` rnf v
   {-# INLINE rnf #-}
 
 -- | The number of elements in the array.
--- O(1) time.
 {-# INLINE size #-}
 size :: Array n v a -> Int
 size = product . shapeL
@@ -211,7 +213,8 @@ reshape sh (A sh' t@(T ost oo v))
   where n : st = getStridesT sh
         n' = product sh'
 
--- | Change the size of dimensions with size 1.  These dimension can be changed to any size.
+-- | Change the size of dimensions with size 1.  These dimensions can be changed
+-- to any size.
 -- All other dimensions must remain the same.
 -- O(1) time.
 {-# INLINE stretch #-}
@@ -249,7 +252,7 @@ unScalar :: (Vector v, VecElem v a) => Array 0 v a -> a
 unScalar (A _ t) = unScalarT t
 
 -- | Make an array with all elements having the same value.
--- O(1) time
+-- O(1) time.
 {-# INLINE constant #-}
 constant :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
             ShapeL -> a -> Array n v a
@@ -515,7 +518,7 @@ rotate k a@(A sh at)
 -- The first argument is a list of (offset, length) pairs.
 -- The length of the slicing argument must not exceed the rank of the array.
 -- The extracted slice must fall within the array dimensions.
--- E.g. @slice [1,2] (fromList [4] [1,2,3,4]) == [2,3]@.
+-- E.g. @slice [(1,2)] (fromList [4] [1,2,3,4]) == fromList [2] [2,3]@.
 -- O(1) time.
 {-# INLINE slice #-}
 slice :: (HasCallStack) => [(Int, Int)] -> Array n v a -> Array n v a
@@ -663,6 +666,9 @@ productA :: forall r v a . (Vector v, VecElem v a, Num a) => Array r v a -> a
 productA (A sh t) = productT sh t
 
 -- | Maximum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
 maximumA :: forall r v a . (HasCallStack, Vector v, VecElem v a, Ord a) =>
@@ -671,6 +677,9 @@ maximumA a@(A sh t) | size a > 0 = maximumT sh t
                     | otherwise  = error $ "maximumA: empty array " ++ show sh
 
 -- | Minimum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
 minimumA :: forall r v a . (HasCallStack, Vector v, VecElem v a, Ord a) =>

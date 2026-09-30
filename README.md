@@ -19,8 +19,8 @@ dimensions. E.g. the array shape `[2,3]` is a 2x3 matrix (2 rows, 3
 columns), and the shape `[]` is a single value (a scalar).
 The number of dimensions is called the *rank* of the array.
 
-The shape may or may not be part of the type, depending on which version of the
-API you use.
+The shape may or may not be part of the type, depending on which variant
+of the API you use.
 
 ## API variants
 
@@ -40,7 +40,7 @@ the underlying storage is.
     statically. E.g., `Array [2,3] Float` is the type of 2x3 arrays of `Float`.
 
 Converting between these types is cheap since they all share the same underlying
-trepresentation.
+representation.
 
 ### Storage
 
@@ -134,11 +134,10 @@ fromList [2,3] [1,2,3,4,5,6]
 6
 ```
 
-Arrays can be pretty printed.  They are shown in the APL way:
-The innermost dimension on a line, the next dimension vertically,
-the next dimension vertically with an empty line in between, and so on.
-Normally there is a box drawn around the array, but this can be changed by lowering
-pretty printing level to `pPrintPrec`.
+Arrays can be pretty printed.  They are shown in the APL way: The innermost
+dimension on a line, the next dimension vertically, the next dimension
+vertically with an empty line in between, and so on.  Normally a box is drawn
+around the array; `pPrintPrec` at a level below `prettyNormal` draws none.
 
 ```
 > pp m
@@ -195,7 +194,7 @@ Indexing into an array removes the outermost dimension of it by selecting a suba
 └──┘
 ```
 
-The `scalar` and `unScalar` functions can be used to convert an element to/from and array.
+The `scalar` and `unScalar` functions can be used to convert an element to/from an array.
 ```
 > :type scalar 42
 scalar 42 :: Num a => Array a
@@ -305,7 +304,7 @@ to use a function "deeper down".
 └───────────┘
 ```
 
-To reduce along some dimension(s) that are not the innermost we can make them innermost by transpostion.
+To reduce along some dimension(s) that are not the innermost we can make them innermost by transposition.
 So to sum the columns:
 ```
 > pp $ rerank 2 (reduce (+) 0) $ transpose [0,2,1] a
@@ -356,7 +355,7 @@ Numeric constants are automatically of the right shape.
 ┌────────┐
 │14 16 18│
 └────────┘
-> pp $ a + a
+> pp $ m + m
 ┌───────────┐
 │ 2  4  6  8│
 │10 12 14 16│
@@ -368,11 +367,11 @@ Numeric constants are automatically of the right shape.
 └───────────┘
 ```
 
-What is value arguments for `Dynamic` arrays sometimes turn into type arguments
+Value arguments for `Dynamic` arrays sometimes turn into type arguments
 for shaped arrays.
 
 ```
-> pp $ reshape @[3,8] a
+> pp $ reshape @[3,8] m
 ┌───────────────────────┐
 │ 1  2  3  4  5  6  7  8│
 │ 9 10 11 12 13 14 15 16│

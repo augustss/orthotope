@@ -137,6 +137,15 @@ test = testGroup "DynamicU" $
                                                 9,9,9,9,9,9,9,9,9,9])
                               (pad [(1,2),(3,4)] 9 a1)
       pad_2 = assertThrowsIn "2" "pad" (pad [(1,1),(1,1),(1,1)] 0 a1)
+      -- pad writes a padding of -0.0 by primitive-0.9.1.0's setByteArray,
+      -- which writes it as +0.0.
+      -- TODO: turn pad_8 back on, and drop the sentence on -0.0 from the pad
+      -- haddocks of DynamicU, RankedU and ShapedU, once a primitive release has
+      -- https://github.com/haskell/primitive/pull/433.
+      -- pad_8 = assertEqual "8" [True, True, False, True]
+      --           (map isNegativeZero
+      --                (toList (pad [(2, 1)] (-0.0)
+      --                             (fromList [1] [1.5 :: Double]))))
       a5 :: Array Int
       a5 = fromList [2,3,4] [1..24]
       transpose_1 = assertEqual "1" (fromList [2,3,4] [1,2,3,4,
@@ -418,6 +427,7 @@ test = testGroup "DynamicU" $
         , testCase "zipWith3A_3" zipWith3A_3
         , testCase "pad_1" pad_1
         , testCase "pad_2" pad_2
+        -- , testCase "pad_8" pad_8  -- TODO: back on with pad_8
         , testCase "transpose_1" transpose_1
         , testCase "transpose_2" transpose_2
         , testCase "transpose_3" transpose_3

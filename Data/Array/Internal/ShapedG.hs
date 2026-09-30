@@ -94,6 +94,9 @@ instance (Vector v, Ord a, Ord (v a), VecElem v a, Shape sh)
 instance (Vector v, Pretty a, VecElem v a, Shape sh) => Pretty (Array sh v a) where
   pPrintPrec l p a@(A t) = ppT l p (shapeL a) t
 
+-- | rnf evaluates the array's fields, the vector by the vector's own rnf: at
+-- Data.Vector every element, those outside the view included, where the boxed
+-- modules' rnf evaluates the elements of the view alone.
 instance (NFData (v a)) => NFData (Array sh v a) where
   rnf (A t) = rnf t
 
@@ -210,7 +213,8 @@ reshape' sh sh' (A t@(T ost oo v))
   | Just nst <- simpleReshape ost sh' sh = A $ T nst oo v
   | otherwise = A $ fromVectorT sh $ toVectorT sh' t
 
--- | Change the size of dimensions with size 1.  These dimension can be changed to any size.
+-- | Change the size of dimensions with size 1.  These dimensions can be changed
+-- to any size.
 -- All other dimensions, which the types check, remain the same.
 -- O(1) time.
 {-# INLINE stretch #-}
@@ -343,7 +347,6 @@ ravel aa = case toList aa of
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.
--- O(n) time.
 {-# INLINE unravel #-}
 unravel :: forall sh s v v' a . (Vector v', VecElem v' (Array sh v a)
            , Shape sh, KnownNat s) =>
@@ -356,11 +359,12 @@ unravel = rerank @1 scalar
 -- the window size is @[3,3]@ then the resulting array will have shape
 -- @[8,10,3,3,8]@.
 --
--- E.g., @window [2] (fromList [4] [1,2,3,4]) == fromList [3,2] [1,2, 2,3, 3,4]@
+-- E.g., @window \@'[2] (fromList \@'[4] [1,2,3,4]) == fromList \@'[3,2] [1,2,
+-- 2,3, 3,4]@
 -- O(1) time.
 --
--- If the window parameter @ws = [w1,...,wk]@ and @wa = window ws a@ then
--- @wa `index` i1 ... `index` ik == slice [(i1,w1),...,(ik,wk)] a@.
+-- If the window type parameter @ws = '[w1,...,wk]@ and @wa = window \@ws a@
+-- then @wa `index` i1 ... `index` ik == slice \@'[ '(i1,w1),...,'(ik,wk)] a@.
 {-# INLINE window #-}
 window :: forall ws sh' sh v a .
           (Window ws sh sh', KnownNat (Rank ws), Shape sh') =>
@@ -387,7 +391,8 @@ stride (A (T ss o v)) =
 -- The first type argument is a list of (offset, length) pairs.
 -- The slicing argument, which its type checks, is no longer than the rank of
 -- the array, and the extracted slice falls within the array dimensions.
--- E.g. @slice @'[ '(1,2)] (fromList @'[4] [1,2,3,4]) == fromList @'[2] [2,3]@.
+-- E.g. @slice \@'[ '(1,2)] (fromList \@'[4] [1,2,3,4]) == fromList \@'[2]
+-- [2,3]@.
 -- O(1) time.
 {-# INLINE slice #-}
 slice :: forall sl sh' sh v a .
@@ -499,6 +504,9 @@ productA :: forall sh v a . (Vector v, VecElem v a, Num a, Shape sh) =>
 productA a@(A t) = productT (shapeL a) t
 
 -- | Maximum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 {-# INLINE maximumA #-}
 maximumA :: forall sh v a .
             (Vector v, VecElem v a, Ord a, Shape sh, 1 <= Size sh) =>
@@ -506,6 +514,9 @@ maximumA :: forall sh v a .
 maximumA a@(A t) = maximumT (shapeL a) t
 
 -- | Minimum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 {-# INLINE minimumA #-}
 minimumA :: forall sh v a .
             (Vector v, VecElem v a, Ord a, Shape sh, 1 <= Size sh) =>

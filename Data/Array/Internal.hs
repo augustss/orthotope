@@ -53,13 +53,10 @@ data LengthMismatch = TooShort Int  -- ^ The list is shorter, of this length.
                     | TooLong  -- ^ The list is longer.
   deriving (Eq, Show)
 
--- The underlying storage of values must be an instance of Vector.
--- For some types, like unboxed vectors, we require an extra
--- constraint on the elements, which VecElem allows you to express.
--- For vector types that don't need the constraint it can be set
--- to some dummy class.
--- | The 'Vector' class is the interface to the underlying storage for the arrays.
--- The operations map straight to operations for 'Vector'.
+-- | The interface to the underlying storage of the arrays, whose operations
+-- an instance writes by the vector type's own or by loops over its elements.
+-- 'VecElem' is the constraint the vector type needs on its elements, such as
+-- unboxed vectors' 'Unbox', or a class every type has where it needs none.
 class Vector v where
   type VecElem v :: Type -> Constraint
   vIndex    :: (VecElem v a) => v a -> Int -> a
@@ -173,6 +170,10 @@ prettyShowL l = render . pPrintPrec l 0
 -- | The type /T/ is the internal type of arrays.  In general,
 -- operations on /T/ do no sanity checking as that should be done
 -- at the point of call.
+--
+-- A @T@ is a view of its vector: it reads the vector through the offset
+-- and the strides and copies nothing, so a slice, a transposition or
+-- a broadcast of an array is another @T@ view over the same vector.
 --
 -- To avoid manipulating the data the indexing into the vector containing
 -- the data is somewhat complex.  To find where item /i/ of the outermost

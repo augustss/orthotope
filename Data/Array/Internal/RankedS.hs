@@ -171,7 +171,8 @@ reshape :: forall n' n a . (HasCallStack, Unbox a, KnownNat n') =>
            ShapeL -> Array n a -> Array n' a
 reshape s = A . G.reshape s . unA
 
--- | Change the size of dimensions with size 1.  These dimension can be changed to any size.
+-- | Change the size of dimensions with size 1.  These dimensions can be changed
+-- to any size.
 -- All other dimensions must remain the same.
 -- O(1) time.
 {-# INLINABLE stretch #-}
@@ -197,7 +198,7 @@ unScalar :: (Unbox a) => Array 0 a -> a
 unScalar = G.unScalar . unA
 
 -- | Make an array with all elements having the same value.
--- O(1) time
+-- O(1) time.
 {-# INLINABLE constant #-}
 constant :: forall n a . (HasCallStack, Unbox a, KnownNat n) =>
             ShapeL -> a -> Array n a
@@ -339,7 +340,7 @@ rotate k = A . G.rotate @d @p k . unA
 -- The first argument is a list of (offset, length) pairs.
 -- The length of the slicing argument must not exceed the rank of the array.
 -- The extracted slice must fall within the array dimensions.
--- E.g. @slice [1,2] (fromList [4] [1,2,3,4]) == [2,3]@.
+-- E.g. @slice [(1,2)] (fromList [4] [1,2,3,4]) == fromList [2] [2,3]@.
 -- O(1) time.
 {-# INLINABLE slice #-}
 slice :: (HasCallStack) => [(Int, Int)] -> Array n a -> Array n a
@@ -419,12 +420,18 @@ productA :: forall r a . (Unbox a, Num a) => Array r a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
 maximumA :: forall r a . (HasCallStack, Unbox a, Ord a) => Array r a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
 minimumA :: forall r a . (HasCallStack, Unbox a, Ord a) => Array r a -> a

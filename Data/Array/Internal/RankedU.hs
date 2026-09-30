@@ -161,7 +161,8 @@ reshape :: forall n' n a . (HasCallStack, Unbox a, KnownNat n') =>
            ShapeL -> Array n a -> Array n' a
 reshape s = A . G.reshape s . unA
 
--- | Change the size of dimensions with size 1.  These dimension can be changed to any size.
+-- | Change the size of dimensions with size 1.  These dimensions can be changed
+-- to any size.
 -- All other dimensions must remain the same.
 -- O(1) time.
 stretch :: (HasCallStack) => ShapeL -> Array n a -> Array n a
@@ -183,7 +184,7 @@ unScalar :: (Unbox a) => Array 0 a -> a
 unScalar = G.unScalar . unA
 
 -- | Make an array with all elements having the same value.
--- O(1) time
+-- O(1) time.
 constant :: forall n a . (HasCallStack, Unbox a, KnownNat n) =>
             ShapeL -> a -> Array n a
 constant sh = A . G.constant sh
@@ -214,6 +215,9 @@ zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 -- O(n) time.
 -- With no padding, the result is the array itself, sharing its vector; 'force'
 -- copies it out.
+-- A padding of -0.0 at Float or Double is written as +0.0, by
+-- primitive-0.9.1.0's setByteArray, until a primitive release has
+-- https://github.com/haskell/primitive/pull/433.
 pad :: forall n a . (HasCallStack, Unbox a) =>
        [(Int, Int)] -> a -> Array n a -> Array n a
 pad ps v = A . G.pad ps v . unA
@@ -312,7 +316,7 @@ rotate k = A . G.rotate @d @p k . unA
 -- The first argument is a list of (offset, length) pairs.
 -- The length of the slicing argument must not exceed the rank of the array.
 -- The extracted slice must fall within the array dimensions.
--- E.g. @slice [1,2] (fromList [4] [1,2,3,4]) == [2,3]@.
+-- E.g. @slice [(1,2)] (fromList [4] [1,2,3,4]) == fromList [2] [2,3]@.
 -- O(1) time.
 slice :: (HasCallStack) => [(Int, Int)] -> Array n a -> Array n a
 slice ss = A . G.slice ss . unA
@@ -383,12 +387,18 @@ productA :: forall r a . (Unbox a, Num a) => Array r a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
 maximumA :: forall r a . (HasCallStack, Unbox a, Ord a) => Array r a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
 minimumA :: forall r a . (HasCallStack, Unbox a, Ord a) => Array r a -> a
