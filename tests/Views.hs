@@ -16,8 +16,8 @@
 {-# LANGUAGE MagicHash #-}
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
-            , Elem, upTo, adjustAt, genShape, View(..), mkView, genRawView
-            , mkViewG, mkViewUpTo, valuesG, Owns(..)) where
+            , Elem, genElems, upTo, adjustAt, genShape, Op(..), View(..), mkView
+            , genRawView, mkViewG, mkViewUpTo, valuesG, Owns(..)) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate, try)
@@ -88,6 +88,10 @@ nameIn = takeWhile (/= ':')
 class (Integral a, Show a, Read a, NFData a, Arbitrary a) => Elem a
 instance Elem Int
 instance Elem Word8
+
+-- n elements drawn from the range, which wraps in Word8.
+genElems :: Elem a => (Int, Int) -> Int -> Gen [a]
+genElems r n = vectorOf n (fromIntegral <$> choose r)
 
 -- The numbers from 0 to n - 1, as elements, which must tell them apart.
 upTo :: Elem a => Int -> [a]

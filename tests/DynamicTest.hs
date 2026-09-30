@@ -32,7 +32,8 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck
-  (Property, choose, elements, forAll, property, (.&&.), (===))
+  (Property, choose, conjoin, elements, forAll, property, vectorOf, (.&&.),
+   (===))
 import Text.Read (readMaybe)
 import Views
   ( Owns (..), View (..), assertThrowsIn, assertThrowsWith, failsWith
@@ -558,6 +559,7 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_eq" prop_eq
         , testPropertyN "prop_mapA" prop_mapA
         , testPropertyN "prop_toListLazy" prop_toListLazy
+        , testPropertyN "prop_longRuns" prop_longRuns
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
         , testPropertyN "prop_rnf" prop_rnf
         , testPropertyN "prop_convert" prop_convert
@@ -667,6 +669,28 @@ prop_toListLazy v@(View sh _) =
           x = mkView v [ if i `elem` pre then i else error "outside the prefix"
                        | i <- [0 .. n - 1] ]
       in  take k (toList x) === pre .&&. length (toList x) === length is
+
+-- The reductions of views of runs of 32 elements or more agree with the
+-- list's: rows of a slice of columns, runs apart, and the overlapping runs
+-- of a window, over random elements and over equal ones with at most one
+-- changed.
+prop_longRuns :: Property
+prop_longRuns =
+  forAll (choose (1, 4)) $ \ r ->
+  forAll (choose (32, 40)) $ \ n ->
+  forAll (choose (1, 3)) $ \ k ->
+  forAll (vectorOf (r * (n + k)) (choose (0, 3))) $ \ xs ->
+  forAll (choose (0, r * (n + k))) $ \ i ->
+  forAll (choose (0, 3)) $ \ t ->
+  let views ys = let a = fromList [r, n + k] ys :: Array Int
+                 in  [slice [(0, r), (k, n)] a, window [n] (index a (r - 1))]
+      ones = [ if j == i then 1 else 0 | j <- [0 .. r * (n + k) - 1] ]
+      check x = let l = toList x
+                in  sumA x === sum l .&&. productA x === product l
+                    .&&. anyA (> t) x === any (> t) l
+                    .&&. allA (> t) x === all (> t) l
+                    .&&. allSameA x === and (zipWith (==) l (drop 1 l))
+  in  conjoin (map check (views xs ++ views ones))
 
 -- allSameA evaluates no element of the view itself, handing each to == as
 -- stored, and reads none of an empty view.

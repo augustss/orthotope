@@ -17,10 +17,11 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
--- Unboxed and list instances of Vector: over random views, but for prop_rotate;
--- with Int elements, and Word8 ones at Storable and Unboxed, but for
--- prop_allSameA, whose elements are Doubles.  The list instance runs the
--- generic code with the lists' own methods.
+-- Unboxed and list instances of Vector: over random views, but for
+-- prop_shortRows, over views of short rows, and prop_rotate; with Int elements,
+-- and Word8 ones at Storable and Unboxed, but for prop_allSameA, whose elements
+-- are Doubles.  The list instance runs the generic code with the lists' own
+-- methods.
 module DynamicGTest(test) where
 
 import Data.Array.DynamicG
@@ -28,6 +29,7 @@ import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.DynamicG as DG
 import Data.Array.Internal.DynamicS ()
 import Data.Array.Internal.DynamicU ()
+import Data.List (sort)
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
@@ -35,11 +37,11 @@ import Data.Word (Word8)
 import Foreign.Storable (Storable)
 import Test.Framework (Test, testGroup)
 import Test.QuickCheck
-  ( Arbitrary (..), Property, choose, elements, forAll, shrinkList, vectorOf
-  , (.&&.), (===), (==>) )
+  ( Arbitrary (..), Property, choose, elements, forAll, property, shrinkList
+  , vectorOf, (.&&.), (===), (==>) )
 import Views
-  ( Elem, View (..), adjustAt, genShape, mkViewG, mkViewUpTo, testPropertyN
-  , upTo )
+  ( Elem, Op (..), View (..), adjustAt, genElems, genShape, mkViewG, mkViewUpTo
+  , testPropertyN, upTo )
 
 test :: Test
 test = testGroup "DynamicG" $
@@ -69,6 +71,8 @@ backend nan n = testGroup n $
   [ testPropertyN "prop_allSameA" (prop_allSameA @v) | nan ] ++
   [ testPropertyN "prop_toList" (prop_toList @v @a)
   , testPropertyN "prop_compare" (prop_compare @v @a)
+  , testPropertyN "prop_reduce" (prop_reduce @v @a)
+  , testPropertyN "prop_shortRows" (prop_shortRows @v @a nan)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   ]
 
@@ -140,6 +144,49 @@ prop_compare v@(View sh _) =
           .&&. compare yt x === compare l' l
           .&&. (x == z) === (l == lz) .&&. compare x z === compare l lz
           .&&. (x == w) === (l == lw) .&&. compare x w === compare l lw
+
+-- The reductions agree with the list's: reduce, sumA, productA, maximumA,
+-- minimumA, anyA, allA and foldrA; and the vector toUnorderedVectorT gives,
+-- and the vectors toUnorderedVectorListT lists, hold the list's elements in
+-- some order.
+prop_reduce :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+               View -> Property
+prop_reduce v@(View sh _) =
+  forAll (genElems (1, 9) (product sh)) $ \ xs ->
+  forAll (fromIntegral <$> choose (0, 9 :: Int)) $ \ t ->
+  let x = mkViewG v xs :: Array v a
+      l = toList x
+      DG.A xsh tx = x
+  in  reduce (+) 0 x === scalar (sum l)
+      .&&. sumA x === sum l .&&. productA x === product l
+      .&&. anyA (> t) x === any (> t) l .&&. allA (> t) x === all (> t) l
+      .&&. (if null l then property True
+            else maximumA x === maximum l .&&. minimumA x === minimum l)
+      .&&. foldrA (:) [] x === l
+      .&&. sort (I.vToList (I.toUnorderedVectorT xsh tx)) === sort l
+      .&&. sort (concatMap I.vToList (I.toUnorderedVectorListT xsh tx))
+           === sort l
+
+-- prop_toList, prop_compare, prop_reduce and, at Doubles, prop_allSameA at
+-- views of 2 to 4 rows of 2 to 17 elements: rows apart at strides 1, 2, -1, -2
+-- and 0, and one row at stride 2 broadcast, where the random views, of extents
+-- up to 4, have rows of 4 elements at most.
+prop_shortRows :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double
+                               , Elem a, Ord (v a) ) =>
+                  Bool -> Property
+prop_shortRows nan =
+  forAll (choose (2, 4)) $ \ d ->
+  forAll (choose (2, 17)) $ \ r ->
+  forAll (elements
+            [ View [d, r + 2] [Slice [(0, d), (1, r)]]
+            , View [d, 2 * r + 2] [Stride [1, 2], Slice [(0, d), (0, r)]]
+            , View [d, r + 1] [Slice [(0, d), (1, r)], Rev [1]]
+            , View [d, 2 * r + 2]
+                   [Stride [1, 2], Rev [1], Slice [(0, d), (0, r)]]
+            , View [d] [Broadcast [0] [d, r]]
+            , View [2 * r] [Stride [2], Broadcast [1] [d, r]] ]) $ \ v ->
+  prop_toList @v @a v .&&. prop_compare @v @a v .&&. prop_reduce @v @a v
+  .&&. (if nan then prop_allSameA @v v else property True)
 
 -- A call of rotate on an array of shape osh ++ h : t, rotating it k times
 -- along dimension length osh.
