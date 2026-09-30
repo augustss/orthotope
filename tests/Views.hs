@@ -16,8 +16,8 @@
 {-# LANGUAGE MagicHash #-}
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
-            , Elem, upTo, genShape, View(..), mkView, genRawView, mkViewG
-            , mkViewUpTo, valuesG, Owns(..)) where
+            , Elem, upTo, adjustAt, genShape, View(..), mkView, genRawView
+            , mkViewG, mkViewUpTo, valuesG, Owns(..)) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate, try)
@@ -94,6 +94,11 @@ upTo :: Elem a => Int -> [a]
 upTo n | map toInteger xs == map toInteger [0 .. n - 1] = xs
        | otherwise = error ("upTo: " ++ show n ++ " elements are not distinct")
   where xs = map fromIntegral [0 .. n - 1]
+
+-- The list with the function applied to its element at i, unchanged where i is
+-- past its end.
+adjustAt :: Int -> (a -> a) -> [a] -> [a]
+adjustAt i f xs = [ if k == i then f x else x | (k, x) <- zip [0 ..] xs ]
 
 genShape :: Int -> Gen [Int]
 genShape r = do

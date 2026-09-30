@@ -37,7 +37,9 @@ import Test.Framework (Test, testGroup)
 import Test.QuickCheck
   ( Arbitrary (..), Property, choose, elements, forAll, shrinkList, vectorOf
   , (.&&.), (===), (==>) )
-import Views (Elem, View (..), genShape, mkViewG, mkViewUpTo, testPropertyN)
+import Views
+  ( Elem, View (..), adjustAt, genShape, mkViewG, mkViewUpTo, testPropertyN
+  , upTo )
 
 test :: Test
 test = testGroup "DynamicG" $
@@ -61,11 +63,12 @@ unboxedBackends nan =
   ]
 
 backend :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double
-                        , Elem a, Eq (v a) ) =>
+                        , Elem a, Ord (v a) ) =>
            Bool -> String -> Test
 backend nan n = testGroup n $
   [ testPropertyN "prop_allSameA" (prop_allSameA @v) | nan ] ++
   [ testPropertyN "prop_toList" (prop_toList @v @a)
+  , testPropertyN "prop_compare" (prop_compare @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   ]
 
@@ -86,6 +89,12 @@ indices sh = mapM (\ s -> [0 .. s - 1]) sh
 at :: (I.Vector v, I.VecElem v a) => Array v a -> [Int] -> a
 at x is = unScalar (foldl (\ a i -> index a i) x is)
 
+-- The array laid out in the reverse order of its dimensions.
+reversedLayout :: (I.Vector v, I.VecElem v a) => Array v a -> Array v a
+reversedLayout x =
+  transpose rv (fromList (reverse (shapeL x)) (toList (transpose rv x)))
+  where rv = reverse [0 .. length (shapeL x) - 1]
+
 -- toList, toVector and the vectors toVectorListT lists agree with indexing the
 -- view element by element.
 prop_toList :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
@@ -96,6 +105,41 @@ prop_toList v =
       DG.A xsh tx = x
   in  toList x === l .&&. I.vToList (toVector x) === l
       .&&. concatMap I.vToList (I.toVectorListT xsh tx) === l
+
+-- == and compare agree with comparing the lists, between a view and an array of
+-- its elements with at most one of them changed, laid out in order or in the
+-- reverse order of its dimensions, and between two views of one layout over
+-- vectors that differ in at most one element, inside the views or outside them.
+prop_compare :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Ord (v a)) =>
+                View -> Property
+prop_compare v@(View sh _) =
+  let n = product sh
+      x = mkViewG v (upTo n) :: Array v a
+      l = toList x
+  in  forAll (choose (0, length l)) $ \ i ->
+      forAll (choose (0, n)) $ \ j ->
+      forAll (choose (-1, 1)) $ \ d ->
+      forAll (choose (1, 3)) $ \ m ->
+      let l' = adjustAt i (+ fromIntegral d) l
+          y = fromList (shapeL x) l'
+          -- y laid out in the reverse order of its dimensions, which no slice
+          -- reads where two of them exceed one
+          yt = reversedLayout y
+          z = mkViewG v [ fromIntegral (if k == j then k + d else k)
+                        | k <- [0 .. n - 1] ]
+          -- z with its strides, at an offset m further into a longer vector
+          w = case z of
+            DG.A zsh (I.T zss o zv) | I.vLength zv > 0 ->
+              DG.A zsh (I.T zss (o + m) (I.vAppend (I.vReplicate m 0) zv))
+            _ -> z
+          lz = toList z
+          lw = toList w
+      in  (x == y) === (l == l') .&&. compare x y === compare l l'
+          .&&. compare y x === compare l' l
+          .&&. (x == yt) === (l == l') .&&. compare x yt === compare l l'
+          .&&. compare yt x === compare l' l
+          .&&. (x == z) === (l == lz) .&&. compare x z === compare l lz
+          .&&. (x == w) === (l == lw) .&&. compare x w === compare l lw
 
 -- A call of rotate on an array of shape osh ++ h : t, rotating it k times
 -- along dimension length osh.
