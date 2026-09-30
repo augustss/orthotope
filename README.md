@@ -385,8 +385,9 @@ for shaped arrays.
 `DynamicS`, `DynamicU`, `DynamicG`, the same four of `Ranked` and of `Shaped`,
 `TypeApp`, `BenchViews` and `BenchRows`. The option `-t` selects the tests whose
 name, or that of a group they are in, contains the text given: `-t Ranked`
-selects `RankedS`, `RankedU` and `RankedG` too, and the rows of `BenchRows`
-named for them. `-l` lists the tests.
+selects `RankedS`, `RankedU` and `RankedG` too, the rows of `BenchRows` named
+for them and the cases of `BenchViews` named for `Ranked`, in its groups
+`specialisation` and `walks`. `-l` lists the tests.
 
 ```
 cabal test --test-options='-t BenchViews'

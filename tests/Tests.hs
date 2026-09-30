@@ -15,6 +15,7 @@
 import Test.Framework (defaultMain)
 
 import qualified BenchRowsTest
+import qualified BenchViewsTest
 import qualified DynamicGTest
 import qualified DynamicSTest
 import qualified DynamicTest
@@ -44,5 +45,6 @@ main = defaultMain
   , ShapedUTest.test
   , ShapedGTest.test
   , TypeAppTest.test
+  , BenchViewsTest.test
   , BenchRowsTest.test
   ]
