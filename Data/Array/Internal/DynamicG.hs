@@ -357,14 +357,19 @@ window aws (A ash (T ss o v))
 -- | Stride the outermost dimensions.
 -- E.g., if the array shape is @[10,12,8]@ and the strides are
 -- @[2,2]@ then the resulting shape will be @[5,6,8]@.
--- Fails if the stride list is longer than the rank.
+-- Fails if the stride list is longer than the rank or a stride is not
+-- positive.
 -- O(1) time.
 {-# INLINE stride #-}
 stride :: HasCallStack => [Int] -> Array v a -> Array v a
 stride ats (A ash (T ss o v)) = length rsh `seq`  -- check now
   A rsh (T (zipWith (*) (ats ++ repeat 1) ss) o v)
   where rsh = str ats ash
-        str (t:ts) (s:sh) = (s+t-1) `quot` t : str ts sh
+        str (t:ts) (s:sh) | t <= 0 =
+                              error $ "stride: non-positive stride " ++ show ats
+                          | otherwise =
+                              -- s / t rounded up, without overflow
+                              negate (negate s `div` t) : str ts sh
         str [] sh = sh
         str _ _ = error $ "stride: rank mismatch " ++ show (ats, ash)
 

@@ -234,6 +234,13 @@ test = testGroup "Dynamic" $
                                                     21,23])
                                  (stride [1,2,2] a5)
       stride_2 = assertThrowsIn "2" "stride" (stride [1,2,2] a1)
+      stride_3 = assertThrowsIn "3" "stride" (stride [0] a1)
+      stride_4 = assertThrowsIn "4" "stride" (stride [-1] a1)
+      stride_5 = assertEqual "5" (fromList [1] [1])
+                                 (stride [maxBound] (fromList [3] [1,2,3::Int]))
+      -- stride with fewer strides than dimensions keeps the rest.
+      stride_6 = assertEqual "6" (fromList [2, 2] [1, 2, 5, 6])
+                                 (stride [2] (fromList [4, 2] [1 .. 8 :: Int]))
       rotate_1 = assertEqual "1" (fromList [2, 4, 3, 2]
                                            [1, 2, 3, 4, 5, 6,
                                             5, 6, 1, 2, 3, 4,
@@ -378,6 +385,10 @@ test = testGroup "Dynamic" $
         , testCase "maximumA_empty" maximumA_empty
         , testCase "stride_1" stride_1
         , testCase "stride_2" stride_2
+        , testCase "stride_3" stride_3
+        , testCase "stride_4" stride_4
+        , testCase "stride_5" stride_5
+        , testCase "stride_6" stride_6
         , testCase "rotate_1" rotate_1
         , testCase "rotate_3" rotate_3
         , testCase "rotate_9" rotate_9
