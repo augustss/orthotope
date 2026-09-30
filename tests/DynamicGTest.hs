@@ -43,9 +43,10 @@ import Test.QuickCheck
   ( Arbitrary (..), Gen, Property, choose, conjoin, counterexample, elements
   , forAll, listOf, property, shrinkList, vectorOf, (.&&.), (===), (==>) )
 import Views
-  ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, failsWith
-  , forAllSliced, forAllView, genElems, genOps, genShape, mkViewG, mkViewUpTo
-  , opShape, opSource, testPropertyN, upTo, valuesG, wrongLengths )
+  ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, failsIn
+  , failsWith, forAllSliced, forAllView, genBadOp, genElems, genOps, genShape
+  , mkViewG, mkViewUpTo, opName, opShape, opSource, testPropertyN, upTo
+  , valuesG, wrongLengths )
 
 test :: Test
 test = testGroup "DynamicG" $
@@ -86,6 +87,7 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_pad" (prop_pad @v @a)
   , testPropertyN "prop_viewOps" (prop_viewOps @v @a)
   , testPropertyN "prop_mapAViews" (prop_mapAViews @v @a)
+  , testPropertyN "prop_badOps" (prop_badOps @v @a)
   , testPropertyN "prop_copy" (prop_copy @v @a)
   , testPropertyN "prop_longRows" (prop_longRows @v @a)
   , testPropertyN "prop_shortRows" (prop_shortRows @v @a nan)
@@ -273,6 +275,16 @@ prop_mapAViews v =
           l = toList y
       in  toList z === l .&&. I.vToList (toVector z) === l
           .&&. sumA z === sum l .&&. toList (normalize z) === l)
+
+-- An operation invalid on a view fails as soon as its result is evaluated,
+-- with an error of the function opName names.
+prop_badOps :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+               View -> Property
+prop_badOps v =
+  let x = mkViewUpTo v :: Array v a
+      xsh = shapeL x
+  in  forAll (genBadOp xsh) $ \ op ->
+      failsIn (opName op) (applyOpG op x)
 
 -- normalize gives the view as a normal array, its elements in a vector of just
 -- their number, at offset 0 and with natural strides, and force the same in

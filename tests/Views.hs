@@ -17,11 +17,11 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE UnboxedTuples #-}
 -- Random views and other helpers for the properties of the test modules.
-module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
+module Views(testPropertyN, failsWith, failsIn, assertThrowsWith, assertThrowsIn
             , Elem, genElems, upTo, adjustAt, genShape, Op(..), opShape
-            , opSource, View(..), viewShape, mkView, genRawView, genOps
-            , applyOpG, mkViewG, mkViewUpTo, forAllView, forAllSliced
-            , wrongLengths, valuesG, obsD, nested, Owns(..)) where
+            , opSource, genBadOp, opName, View(..), viewShape, mkView
+            , genRawView, genOps, applyOpG, mkViewG, mkViewUpTo, forAllView
+            , forAllSliced, wrongLengths, valuesG, obsD, nested, Owns(..)) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate, try)
@@ -47,9 +47,9 @@ import Test.Framework (Test, TestOptions' (..), plusTestOptions)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertEqual, assertFailure)
 import Test.QuickCheck
-  ( Arbitrary (..), Gen, Property, Testable, choose, counterexample, forAll
-  , frequency, ioProperty, oneof, shuffle, sublistOf, suchThat, vectorOf
-  , (===) )
+  ( Arbitrary (..), Gen, Property, Testable, choose, counterexample, elements
+  , forAll, frequency, ioProperty, oneof, shuffle, sublistOf, suchThat
+  , vectorOf, (===) )
 
 -- A property checked on a thousand cases rather than the default hundred.
 -- The count is fixed here, so --maximum-generated-tests does not raise it.
@@ -65,6 +65,18 @@ failsWith msg a = ioProperty $ do
   return $ case r of
     Left (ErrorCall e) -> e === msg
     Right _ -> counterexample ("no error, where " ++ msg ++ " was due") False
+
+-- Evaluating the value to WHNF fails with a message whose part before its
+-- first colon is the name; the whole message is evaluated, as by
+-- assertThrowsIn.
+failsIn :: String -> a -> Property
+failsIn name a = ioProperty $ do
+  r <- try (evaluate a)
+  return $ case r of
+    Left (ErrorCall e) -> length e `seq` counterexample e (nameIn e == name)
+    Right _ ->
+      counterexample ("no error, where an error of " ++ name ++ " was due")
+                     False
 
 -- Forcing the value to normal form fails with the message, the assertion
 -- labelled s.
@@ -207,6 +219,66 @@ genLayout = do
   let n = if exact then max (hi - lo + 1) (product sh) else hi - lo + 1 + slack
   pre <- choose (0, n - (hi - lo + 1))
   return (sh, ts, pre - lo, n)
+
+-- An operation invalid on an array of the given shape: its list too long
+-- for the rank, or one bad argument.
+genBadOp :: [Int] -> Gen Op
+genBadOp sh = oneof $
+  [ Transpose <$> shuffle [0 .. r]
+  , do ds <- sublistOf [0 .. r - 1]; d <- elements [-1, r];
+         Rev <$> shuffle (d : ds)
+  , Slice . (++ [(0, 0)]) <$> mapM okSlice sh
+  , Stride . (++ [1]) <$> okStrides sh
+  , Window . (++ [0]) <$> okWindows sh
+  , do (ds, sh') <- genBroadcast sh
+       let r' = length sh'
+       oneof $
+         [ return (Broadcast (ds ++ [0]) sh') ] ++
+         [ return (Broadcast (drop 1 ds) sh') | r > 0 ] ++
+         [ do j <- choose (0, r - 1); d <- elements [-1, r'];
+                return (Broadcast (setAt j d ds) sh')
+         | r > 0 ] ++
+         [ Broadcast <$> elements [setAt 1 (ds !! 0) ds,
+                                   setAt 0 (ds !! 1) (setAt 1 (ds !! 0) ds)]
+                     <*> pure sh'
+         | r > 1 ] ++
+         [ do j <- choose (0, r' - 1); return (Broadcast ds (setAt j (-1) sh'))
+         | r' > 0 ]
+  , if r == 0 then Index <$> choose (-1, 1)
+    else Index <$> elements [-1, sh !! 0, sh !! 0 + 1]
+  ] ++
+  [ do k <- choose (1, r)
+       is <- shuffle [0 .. k - 1]
+       i <- choose (0, k - 1)
+       e <- elements (-1 : k : [ j | j <- is, j /= is !! i ])
+       return (Transpose (setAt i e is))
+  | r > 0 ] ++
+  [ do i <- choose (0, r - 1)
+       let s = sh !! i
+       oneof [ do sl <- mapM okSlice sh
+                  b <- elements [(-1, 0), (0, -1), (s + 1, 0), (0, s + 1),
+                                 (1, maxBound)]
+                  return (Slice (setAt i b sl))
+             , do ts <- okStrides sh
+                  t <- elements [0, -1]
+                  return (Stride (setAt i t ts))
+             , do ws <- okWindows sh
+                  w <- elements [-1, s + 1]
+                  return (Window (setAt i w ws)) ]
+  | r > 0 ]
+  where r = length sh
+        setAt i e = adjustAt i (const e)
+
+-- The function whose error reports an invalid operation.
+opName :: Op -> String
+opName (Transpose _) = "transpose"
+opName (Rev _) = "rev"
+opName (Slice _) = "slice"
+opName (Stride _) = "stride"
+opName (Window _) = "window"
+opName (Index _) = "index"
+opName (Broadcast _ _) = "broadcast"
+opName Raw{} = ""  -- genBadOp draws no Raw
 
 -- n operations, each valid on the shape the ones before it leave.
 genOps :: Int -> [Int] -> Gen [Op]

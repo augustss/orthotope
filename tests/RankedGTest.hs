@@ -20,13 +20,13 @@
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeOperators #-}
 -- Ranked arrays against Dynamic ones, at the boxed, Storable, Unboxed and
--- list instances of Vector, with Int elements, and Word8 ones at Storable
--- and Unboxed: the random views of the dynamic test modules as Ranked arrays
--- of their ranks, every operation of those views done by Ranked, and the
--- operations whose ranks their types fix on the random views of rank 3, rotate
--- also on those of ranks 1 and 2, and the arrays built from nothing; ravel of
--- outer arrays of other layouts than unravel's, against Ranked's slice, rev and
--- stride; and fromVector's own checks.
+-- list instances of Vector, with Int elements, and Word8 ones at Storable and
+-- Unboxed: the random views of the dynamic test modules as Ranked arrays of
+-- their ranks, every operation of those views and invalid ones done by Ranked,
+-- and the operations whose ranks their types fix on the random views of rank
+-- 3, rotate also on those of ranks 1 and 2, and the arrays built from nothing;
+-- ravel of outer arrays of other layouts than unravel's, against Ranked's
+-- slice, rev and stride; and fromVector's own checks.
 module RankedGTest(test) where
 
 import Control.DeepSeq (NFData, force)
@@ -48,9 +48,9 @@ import Test.QuickCheck
   ( Arbitrary (..), Property, choose, conjoin, counterexample, forAll
   , ioProperty, property, suchThat, (.&&.), (===) )
 import Views
-  ( Elem, Op (..), View (..), adjustAt, applyOpG, failsWith, forAllSliced
-  , forAllView, genElems, nested, obsD, testPropertyN, upTo, viewShape
-  , wrongLengths )
+  ( Elem, Op (..), View (..), adjustAt, applyOpG, failsIn, failsWith
+  , forAllSliced, forAllView, genBadOp, genElems, mkViewUpTo, nested, obsD
+  , opName, testPropertyN, upTo, viewShape, wrongLengths )
 
 test :: Test
 test = testGroup "RankedG" $
@@ -77,6 +77,7 @@ backend :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
 backend n = testGroup n
   [ testPropertyN "prop_views" (prop_views @v @a)
   , testPropertyN "prop_viewOps" (prop_viewOps @v @a)
+  , testPropertyN "prop_badOps" (prop_badOps @v @a)
   , testPropertyN "prop_rank3" (prop_rank3 @v @a)
   , testPropertyN "prop_ravelOuter" (prop_ravelOuter @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
@@ -202,6 +203,31 @@ prop_viewOps (View sh ops) =
         withRank (DG.rank y) $ \ (_ :: Proxy n') ->
         counterexample (show op) (obs (applyOpR @n @n' op (toR x)) === obsD y)
   in  conjoin (map step (zip3 steps ops (drop 1 steps)))
+
+-- The rank of the result of an operation on an array of rank n, as the
+-- type of the Ranked operation fixes it, but for index of a scalar, which
+-- no type allows.
+opRank :: Int -> Op -> Maybe Int
+opRank n (Window ws) = Just (n + length ws)
+opRank n (Index _) = if n > 0 then Just (n - 1) else Nothing
+opRank _ (Broadcast _ sh) = Just (length sh)
+opRank _ (Raw sh _ _ _ _) = Just (length sh)
+opRank n _ = Just n
+
+-- An operation invalid on a random view, done by Ranked at the rank of the
+-- view and the rank opRank gives, fails as soon as its result is evaluated,
+-- with an error of the function opName names.
+prop_badOps :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+               View -> Property
+prop_badOps v =
+  let x = mkViewUpTo v :: DG.Array v a
+  in  forAll (genBadOp (DG.shapeL x)) $ \ op ->
+      case opRank (DG.rank x) op of
+        Nothing -> property True
+        Just r ->
+          withRank (DG.rank x) $ \ (_ :: Proxy n) ->
+          withRank r $ \ (_ :: Proxy n') ->
+          failsIn (opName op) (applyOpR @n @n' op (toR x))
 
 -- The rank of a view.
 rankOf :: View -> Int
