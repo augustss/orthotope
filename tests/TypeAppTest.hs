@@ -12,7 +12,7 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- The type arguments of the operations whose order of type variables changed
+-- The type arguments of every operation whose order of type variables changed
 -- since 0.1.8.0, and of some whose constraints did, applied in the order issue
 -- 11 (https://github.com/augustss/orthotope/issues/11) asks for, the shape or
 -- rank before the element type, so that this module compiles only while that
@@ -98,12 +98,17 @@ test = testGroup "TypeApp"
       assertEqual "RS" [1 .. 6]
         (RS.toList (RS.ravel @1 @Int
                       (RS.unravel (RS.fromList [3, 2] [1 .. 6]))))
+      assertEqual "RU" [1 .. 6]
+        (RU.toList (RU.ravel @1 @Int
+                      (RU.unravel (RU.fromList [3, 2] [1 .. 6]))))
       assertEqual "RG" [1 .. 6]
         (RG.toList (RG.ravel @1 @V.Vector @[] @Int
                       (RG.unravel (RG.fromList [3, 2] [1 .. 6]
                                      :: RG.Array 2 V.Vector Int))))
       assertEqual "SS" [1 .. 6]
         (SS.toList (SS.ravel @'[2] @3 @Int (SS.unravel (SS.fromList [1 .. 6]))))
+      assertEqual "SU" [1 .. 6]
+        (SU.toList (SU.ravel @'[2] @3 @Int (SU.unravel (SU.fromList [1 .. 6]))))
   , testCase "fromVector" $ do
       assertEqual "RS" [1 .. 6]
         (RS.toList (RS.fromVector @2 @Int [3, 2] (VS.fromList [1 .. 6])))
@@ -319,6 +324,9 @@ test = testGroup "TypeApp"
       assertEqual "RS" [[1, 2], [3, 4], [5, 6]]
         (map (\ a -> RS.toList a) (R.toList (RS.unravel @1 @Int
                                     (RS.fromList [3, 2] [1 .. 6]))))
+      assertEqual "RU" [[1, 2], [3, 4], [5, 6]]
+        (map (\ a -> RU.toList a) (R.toList (RU.unravel @1 @Int
+                                    (RU.fromList [3, 2] [1 .. 6]))))
       assertEqual "RG" [[1, 2], [3, 4], [5, 6]]
         (map (\ a -> RG.toList a)
              (RG.toList (RG.unravel @1 @V.Vector @[] @Int
@@ -327,6 +335,9 @@ test = testGroup "TypeApp"
       assertEqual "SS" [[1, 2], [3, 4], [5, 6]]
         (map (\ a -> SS.toList a) (S.toList (SS.unravel @'[2] @3 @Int
                                     (SS.fromList [1 .. 6]))))
+      assertEqual "SU" [[1, 2], [3, 4], [5, 6]]
+        (map (\ a -> SU.toList a) (S.toList (SU.unravel @'[2] @3 @Int
+                                    (SU.fromList [1 .. 6]))))
       assertEqual "SG" [[1, 2], [3, 4], [5, 6]]
         (map (\ a -> SG.toList a)
              (SG.toList (SG.unravel @'[2] @3 @V.Vector @[] @Int
