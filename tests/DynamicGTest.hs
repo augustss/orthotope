@@ -40,8 +40,8 @@ import Test.QuickCheck
   ( Arbitrary (..), Property, choose, elements, forAll, property, shrinkList
   , vectorOf, (.&&.), (===), (==>) )
 import Views
-  ( Elem, Op (..), View (..), adjustAt, genElems, genShape, mkViewG, mkViewUpTo
-  , testPropertyN, upTo )
+  ( Elem, Op (..), Owns (..), View (..), adjustAt, genElems, genShape, mkViewG
+  , mkViewUpTo, testPropertyN, upTo )
 
 test :: Test
 test = testGroup "DynamicG" $
@@ -49,7 +49,8 @@ test = testGroup "DynamicG" $
 
 -- The properties at each instance of Vector, with elements of an Elem type,
 -- allSameA's, whose elements are Doubles, where asked.
-backends :: forall a . (Elem a, Storable a, VU.Unbox a) => Bool -> [Test]
+backends :: forall a . (Elem a, Storable a, VU.Unbox a, Owns (VU.Vector a)) =>
+            Bool -> [Test]
 backends nan =
   [backend @V.Vector @a nan "boxed"] ++ unboxedBackends @a nan
   ++ [backend @[] @a nan "list"]
@@ -57,7 +58,8 @@ backends nan =
 -- The properties at the Storable and Unboxed instances, whose code depends
 -- on the element type: the boxed and list instances access the elements only
 -- through their classes' methods, which the Int elements exercise as well.
-unboxedBackends :: forall a . (Elem a, Storable a, VU.Unbox a) =>
+unboxedBackends :: forall a . ( Elem a, Storable a, VU.Unbox a
+                              , Owns (VU.Vector a) ) =>
                    Bool -> [Test]
 unboxedBackends nan =
   [ backend @VS.Vector @a nan "Storable"
@@ -65,13 +67,14 @@ unboxedBackends nan =
   ]
 
 backend :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double
-                        , Elem a, Ord (v a) ) =>
+                        , Elem a, Ord (v a), Owns (v a) ) =>
            Bool -> String -> Test
 backend nan n = testGroup n $
   [ testPropertyN "prop_allSameA" (prop_allSameA @v) | nan ] ++
   [ testPropertyN "prop_toList" (prop_toList @v @a)
   , testPropertyN "prop_compare" (prop_compare @v @a)
   , testPropertyN "prop_reduce" (prop_reduce @v @a)
+  , testPropertyN "prop_pad" (prop_pad @v @a)
   , testPropertyN "prop_shortRows" (prop_shortRows @v @a nan)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   ]
@@ -166,6 +169,34 @@ prop_reduce v@(View sh _) =
       .&&. sort (I.vToList (I.toUnorderedVectorT xsh tx)) === sort l
       .&&. sort (concatMap I.vToList (I.toUnorderedVectorListT xsh tx))
            === sort l
+
+-- pad agrees with indexing the view where an index falls inside it, and gives
+-- the padding value elsewhere, for a pad list of any length up to the rank that
+-- leaves at most 10000 elements; and padT, given a pad list of zeros of that
+-- length, returns the view's own layout and shares its vector where a slice of
+-- the vector does.
+prop_pad :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
+            View -> Property
+prop_pad v =
+  let x = mkViewUpTo v :: Array v a
+      xsh = shapeL x
+      DG.A _ t = x
+      w = I.values t
+  in  forAll (choose (0, length xsh)) $ \ k ->
+      forAll (vectorOf k ((,) <$> choose (0, 2) <*> choose (0, 2))) $ \ ps ->
+      let psh = zipWith (\ (lo, hi) s -> lo + s + hi) ps xsh ++ drop k xsh
+          elemAt is = let (os, js) = splitAt k is
+                          os' = zipWith (\ i (lo, _) -> i - lo) os ps
+                      in  if and (zipWith (\ i s -> i >= 0 && i < s) os' xsh)
+                          then at x (os' ++ js) else -1
+          t' = I.padT (-1) (map (const (0, 0)) ps) xsh t
+          p = pad ps (-1) x
+      in  product psh <= 10000 ==>
+          shapeL p === psh
+          .&&. toList p === map elemAt (indices psh)
+          .&&. (I.offset t', I.strides t') === (I.offset t, I.strides t)
+          .&&. sameStorage (I.values t') w
+               === sameStorage (I.vSlice 0 (I.vLength w) w) w
 
 -- prop_toList, prop_compare, prop_reduce and, at Doubles, prop_allSameA at
 -- views of 2 to 4 rows of 2 to 17 elements: rows apart at strides 1, 2, -1, -2
