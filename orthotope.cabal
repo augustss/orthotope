@@ -88,6 +88,7 @@ test-suite tests
                      , ShapedTest
                      , ShapedUTest
                      , ShapedSTest
+                     , ShapedGTest
                      , TypeAppTest
                      , Views
 
