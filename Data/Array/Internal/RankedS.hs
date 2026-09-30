@@ -294,10 +294,11 @@ stride ws = A . G.stride ws . unA
 -- | Rotate the array k times along the d'th dimension.
 -- E.g., if the array shape is @[2, 3, 2]@, d is 1, and k is 4,
 -- the resulting shape will be @[2, 4, 3, 2]@.
--- Fails if d is not a dimension of the array or k is negative.
+-- Fails if k is negative.
 {-# INLINABLE rotate #-}
 rotate :: forall d p a.
           (HasCallStack, KnownNat d, Unbox a,
+          1 <= p,  -- d is a dimension of the array
           -- Nonsense
           (d + (p + 1)) ~ ((p + d) + 1),
           (d + p) ~ (p + d),
