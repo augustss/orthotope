@@ -32,8 +32,8 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck
-  (Property, choose, conjoin, elements, forAll, property, vectorOf, (.&&.),
-   (===))
+  (Property, choose, conjoin, counterexample, elements, forAll, property,
+   vectorOf, (.&&.), (===))
 import Text.Read (readMaybe)
 import Views
   ( Owns (..), View (..), assertThrowsIn, assertThrowsWith, failsWith
@@ -559,6 +559,7 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_eq" prop_eq
         , testPropertyN "prop_mapA" prop_mapA
         , testPropertyN "prop_toListLazy" prop_toListLazy
+        , testPropertyN "prop_lazy" prop_lazy
         , testPropertyN "prop_longRuns" prop_longRuns
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
         , testPropertyN "prop_rnf" prop_rnf
@@ -669,6 +670,43 @@ prop_toListLazy v@(View sh _) =
           x = mkView v [ if i `elem` pre then i else error "outside the prefix"
                        | i <- [0 .. n - 1] ]
       in  take k (toList x) === pre .&&. length (toList x) === length is
+
+-- The operations that build a vector from a view, and the reductions by
+-- functions that ignore the elements, force no element of the view, which
+-- is built first on its own; and the zips of the view, a dense copy of it and a
+-- broadcast of one element, the view in some position at each arity, force no
+-- result either.
+prop_lazy :: View -> Property
+prop_lazy v@(View sh _) =
+  let x = mkView v [ error ("element " ++ show i) | i <- [0 .. product sh - 1] ]
+        :: Array Int
+      xsh = shapeL x
+      n = product xsh
+      DI.A (DG.A _ t) = x
+      y = normalize x
+      c = constant xsh (error "constant")
+      r = error "result" :: Int
+      unread z = length (toList z) == n
+  in  conjoin $ map (uncurry counterexample)
+        [ ("view", x `seq` True)
+        , ("toVector", V.length (toVector x) == n)
+        , ("toVectorListT", sum (map V.length (I.toVectorListT xsh t)) == n)
+        , ("toUnorderedVectorListT",
+           sum (map V.length (I.toUnorderedVectorListT xsh t)) == n)
+        , ("normalize", vlen (normalize x) == n)
+        , ("reshape", rank (reshape [n] x) == 1)
+        , ("pad", rank (pad [ (1, 1) | not (null xsh) ] 0 x) == length xsh)
+        , ("append", null xsh || rank (append x x) == length xsh)
+        , ("mapA", toList (mapA (const 0) x) == replicate n (0 :: Int))
+        , ("zipWithA", all unread [ zipWithA (\ _ _ -> r) x y
+                                  , zipWithA (\ _ _ -> r) c x
+                                  , zipWithA (\ _ _ -> r) x c ])
+        , ("zipWith3A", unread (zipWith3A (\ _ _ _ -> r) y x c))
+        , ("zipWith4A", unread (zipWith4A (\ _ _ _ _ -> r) c y x x))
+        , ("zipWith5A", unread (zipWith5A (\ _ _ _ _ _ -> r) x c x y x))
+        , ("reduce", unScalar (reduce (\ _ _ -> 0) 0 x) == 0)
+        , ("anyA", anyA (const True) x == (n > 0))
+        , ("allA", allA (const False) x == (n == 0)) ]
 
 -- The reductions of views of runs of 32 elements or more agree with the
 -- list's: rows of a slice of columns, runs apart, and the overlapping runs
