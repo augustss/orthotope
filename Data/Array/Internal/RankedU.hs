@@ -292,7 +292,7 @@ slice ss = A . G.slice ss . unA
 -- the results into an array with the same /n/ outermost dimensions.
 -- The /n/ must not exceed the rank of the array, none of those /n/ dimensions
 -- may be empty, and the function's results must all have one shape.
--- O(1) time.
+-- O(n) time.
 rerank :: forall n i o a b .
           (HasCallStack, Unbox a, Unbox b, KnownNat n, KnownNat o,
            KnownNat (n+o), KnownNat (1+o)) =>
