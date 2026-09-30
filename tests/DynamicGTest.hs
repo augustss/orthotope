@@ -17,11 +17,12 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
--- Unboxed and list instances of Vector: over random views, but for prop_rotate,
--- prop_shortRows, over views of short rows, and prop_ravelOuter, over arrays
--- of fixed inner shapes; with Int elements, and Word8 ones at Storable and
--- Unboxed, but for prop_allSameA, whose elements are Doubles.  The list
--- instance runs the generic code with the lists' own methods.
+-- Unboxed and list instances of Vector, prop_share at the first three alone:
+-- over random views, but for prop_rotate, prop_longRows, over fixed views of
+-- long rows, prop_shortRows, over views of short rows, and prop_ravelOuter,
+-- over arrays of fixed inner shapes; with Int elements, and Word8 ones at
+-- Storable and Unboxed, but for prop_allSameA, whose elements are Doubles.  The
+-- list instance runs the generic code with the lists' own methods.
 module DynamicGTest(test) where
 
 import Data.Array.DynamicG
@@ -84,6 +85,7 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_viewOps" (prop_viewOps @v @a)
   , testPropertyN "prop_mapAViews" (prop_mapAViews @v @a)
   , testPropertyN "prop_copy" (prop_copy @v @a)
+  , testPropertyN "prop_longRows" (prop_longRows @v @a)
   , testPropertyN "prop_shortRows" (prop_shortRows @v @a nan)
   ] ++
   [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
@@ -299,6 +301,25 @@ prop_copy v =
                      .&&. concatOuter [x] === x)
           .&&. traverseA (\ e -> ([e], e - 1)) x
                === (l, fromList xsh (map (subtract 1) l))
+
+-- prop_pad and prop_copy at views of rows of 5, 6, 16 or 17 elements, each
+-- lying in order in the vector: two rows apart, three overlapping windows of
+-- each of two rows, in a vector short enough for upTo at Word8, and one row
+-- and two rows broadcast three times, under a dimension of stride 0.
+prop_longRows :: forall v a . ( Owns (v a), I.Vector v, I.VecElem v a, Elem a
+                              , Eq (v a) ) =>
+                 Property
+prop_longRows =
+  forAll (elements [ view
+                   | r <- [5, 6, 16, 17]
+                   , view <- [ View [2, r + 2] [Slice [(0, 2), (1, r)]]
+                             , View [2, r + 2] [Window [1, r]]
+                             , View [r + 2]
+                                    [Slice [(1, r)], Broadcast [1] [3, r]]
+                             , View [2, r + 2] [ Slice [(0, 2), (1, r)]
+                                               , Broadcast [1, 2] [3, 2, r] ]
+                             ] ]) $ \ v ->
+  prop_pad @v @a v .&&. prop_copy @v @a v
 
 -- prop_toList, prop_compare, prop_reduce and, at Doubles, prop_allSameA at
 -- views of 2 to 4 rows of 2 to 17 elements: rows apart at strides 1, 2, -1, -2

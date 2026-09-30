@@ -85,6 +85,7 @@ test-suite tests
                      , RankedTest
                      , RankedUTest
                      , RankedSTest
+                     , RankedGTest
                      , ShapedTest
                      , ShapedUTest
                      , ShapedSTest
