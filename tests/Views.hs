@@ -16,8 +16,9 @@
 {-# LANGUAGE MagicHash #-}
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
-            , Elem, genElems, upTo, adjustAt, genShape, Op(..), View(..), mkView
-            , genRawView, mkViewG, mkViewUpTo, valuesG, Owns(..)) where
+            , Elem, genElems, upTo, adjustAt, genShape, Op(..), opShape
+            , opSource, View(..), mkView, genRawView, genOps, applyOpG, mkViewG
+            , mkViewUpTo, valuesG, Owns(..)) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate, try)
@@ -130,6 +131,23 @@ opShape sh (Window ws) =
 opShape sh (Index _) = drop 1 sh
 opShape _ (Broadcast _ sh') = sh'
 opShape _ (Raw sh' _ _ _ _) = sh'
+
+-- The index in an array of the given shape that an index of the result of
+-- the operation reads.
+opSource :: [Int] -> Op -> [Int] -> [Int]
+opSource _ (Transpose is) js =
+  [ js !! i | d <- [0 .. length is - 1], (i, d') <- zip [0 ..] is, d' == d ]
+    ++ drop (length is) js
+opSource sh (Rev rs) js =
+  [ if d `elem` rs then s - 1 - j else j | (d, s, j) <- zip3 [0 ..] sh js ]
+opSource _ (Slice sl) js = zipWith (+) (map fst sl) js ++ drop (length sl) js
+opSource _ (Stride ts) js = zipWith (*) ts js ++ drop (length ts) js
+opSource _ (Window ws) js =
+  let k = length ws
+  in  zipWith (+) (take k js) (take k (drop k js)) ++ drop (2 * k) js
+opSource _ (Index i) js = i : js
+opSource _ (Broadcast ds _) js = map (js !!) ds
+opSource _ (Raw _ ss o k _) js = [k + o + sum (zipWith (*) ss js)]
 
 -- A slice of an extent: an offset and a length.
 okSlice :: Int -> Gen (Int, Int)

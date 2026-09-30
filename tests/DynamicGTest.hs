@@ -37,11 +37,11 @@ import Data.Word (Word8)
 import Foreign.Storable (Storable)
 import Test.Framework (Test, testGroup)
 import Test.QuickCheck
-  ( Arbitrary (..), Property, choose, elements, forAll, property, shrinkList
-  , vectorOf, (.&&.), (===), (==>) )
+  ( Arbitrary (..), Property, choose, conjoin, counterexample, elements
+  , forAll, property, shrinkList, vectorOf, (.&&.), (===), (==>) )
 import Views
-  ( Elem, Op (..), Owns (..), View (..), adjustAt, genElems, genShape, mkViewG
-  , mkViewUpTo, testPropertyN, upTo )
+  ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, genElems, genOps
+  , genShape, mkViewG, mkViewUpTo, opShape, opSource, testPropertyN, upTo )
 
 test :: Test
 test = testGroup "DynamicG" $
@@ -75,6 +75,8 @@ backend nan n = testGroup n $
   , testPropertyN "prop_compare" (prop_compare @v @a)
   , testPropertyN "prop_reduce" (prop_reduce @v @a)
   , testPropertyN "prop_pad" (prop_pad @v @a)
+  , testPropertyN "prop_viewOps" (prop_viewOps @v @a)
+  , testPropertyN "prop_mapAViews" (prop_mapAViews @v @a)
   , testPropertyN "prop_shortRows" (prop_shortRows @v @a nan)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   ]
@@ -101,6 +103,10 @@ reversedLayout :: (I.Vector v, I.VecElem v a) => Array v a -> Array v a
 reversedLayout x =
   transpose rv (fromList (reverse (shapeL x)) (toList (transpose rv x)))
   where rv = reverse [0 .. length (shapeL x) - 1]
+
+-- The offset, the strides and the length of the vector of an array.
+layoutOf :: (I.Vector v, I.VecElem v a) => Array v a -> (Int, [Int], Int)
+layoutOf (DG.A _ t) = (I.offset t, I.strides t, I.vLength (I.values t))
 
 -- toList, toVector and the vectors toVectorListT lists agree with indexing the
 -- view element by element.
@@ -197,6 +203,43 @@ prop_pad v =
           .&&. (I.offset t', I.strides t') === (I.offset t, I.strides t)
           .&&. sameStorage (I.values t') w
                === sameStorage (I.vSlice 0 (I.vLength w) w) w
+
+-- Each operation of a view has the shape opShape gives, and reads at every
+-- index of its result the element of the array it applies to at the index
+-- opSource gives.  For an Index op the two reads are one expression, so that
+-- step checks the shape alone; prop_toList checks index against toList.
+prop_viewOps :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                View -> Property
+prop_viewOps (View sh ops) =
+  let steps = scanl (flip applyOpG) (fromList sh (upTo (product sh))) ops
+        :: [Array v a]
+      step (x, op, y) =
+        let xsh = shapeL x
+            iss = indices (shapeL y)
+        in  counterexample (show op)
+              (shapeL y === opShape xsh op
+               .&&. map (at y) iss === map (at x . opSource xsh op) iss)
+  in  conjoin (map step (zip3 steps ops (drop 1 steps)))
+
+-- mapA id of a view that reads every element of one part of its vector keeps
+-- its strides over a copy of that part, a layout no random view starts from;
+-- and mapA id of any view, under further operations, gives what the view gives:
+-- its elements, its vector, its sum and normalize.
+prop_mapAViews :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                  View -> Property
+prop_mapAViews v =
+  let x@(DG.A xsh tx) = mkViewUpTo v :: Array v a
+      (_, ssx, _) = layoutOf x
+      (_, ssm, _) = layoutOf (mapA id x)
+      kept = case I.readRangeT xsh tx of
+        I.Range _ _ -> ssm === ssx
+        _ -> property True
+  in  kept .&&. forAll (choose (0, 3) >>= \ n -> genOps n (shapeL x)) (\ ops ->
+      let y = foldl (flip applyOpG) x ops
+          z = foldl (flip applyOpG) (mapA id x) ops
+          l = toList y
+      in  toList z === l .&&. I.vToList (toVector z) === l
+          .&&. sumA z === sum l .&&. toList (normalize z) === l)
 
 -- prop_toList, prop_compare, prop_reduce and, at Doubles, prop_allSameA at
 -- views of 2 to 4 rows of 2 to 17 elements: rows apart at strides 1, 2, -1, -2
