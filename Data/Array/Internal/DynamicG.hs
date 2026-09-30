@@ -66,7 +66,8 @@ instance (Vector v, Show a, VecElem v a) => Show (Array v a) where
 instance (Vector v, Read a, VecElem v a) => Read (Array v a) where
   readsPrec p = readParen (p > 10) $ \ r1 ->
     [(fromList s xs, r4) | ("fromList", r2) <- lex r1, (s, r3) <- readsPrec 11 r2,
-                    (xs, r4) <- readsPrec 11 r3, product s == length xs]
+                    (xs, r4) <- readsPrec 11 r3, not (badShape s),
+                    product s == length xs]
 
 instance (Vector v, Eq a, VecElem v a, Eq (v a)) => Eq (Array v a) where
   (A s v) == (A s' v') = equalT s s' v v'
@@ -133,7 +134,8 @@ toVector (A sh t) = toVectorT sh t
 -- O(n) time.
 {-# INLINE fromList #-}
 fromList :: (HasCallStack, Vector v, VecElem v a) => ShapeL -> [a] -> Array v a
-fromList ss vs | n /= l = error $ "fromList: size mismatch " ++ show (n, l)
+fromList ss vs | badShape ss = error $ "fromList: bad shape " ++ show ss
+               | n /= l = error $ "fromList: size mismatch " ++ show (n, l)
                | otherwise = A ss $ T st 0 $ vFromListN l vs
   where n : st = getStridesT ss
         l = length vs
@@ -144,7 +146,8 @@ fromList ss vs | n /= l = error $ "fromList: size mismatch " ++ show (n, l)
 -- O(1) time.
 {-# INLINE fromVector #-}
 fromVector :: (HasCallStack, Vector v, VecElem v a) => ShapeL -> v a -> Array v a
-fromVector ss v | n /= l = error $ "fromVector: size mismatch " ++ show (n, l)
+fromVector ss v | badShape ss = error $ "fromVector: bad shape " ++ show ss
+                | n /= l = error $ "fromVector: size mismatch " ++ show (n, l)
                 | otherwise = A ss $ T st 0 v
   where n : st = getStridesT ss
         l = vLength v
@@ -162,6 +165,7 @@ normalize a = fromVector (shapeL a) $ toVector a
 {-# INLINE reshape #-}
 reshape :: (HasCallStack, Vector v, VecElem v a) => ShapeL -> Array v a -> Array v a
 reshape sh (A sh' t@(T ost oo v))
+  | badShape sh = error $ "reshape: bad shape " ++ show sh
   | n /= n' = error $ "reshape: size mismatch " ++ show (sh, sh')
   | vLength v == 1 = A sh $ T (map (const 0) sh) 0 v  -- Fast special case for singleton vector
   | Just nst <- simpleReshape ost sh' sh = A sh $ T nst oo v
@@ -174,6 +178,7 @@ reshape sh (A sh' t@(T ost oo v))
 -- O(1) time.
 {-# INLINE stretch #-}
 stretch :: (HasCallStack) => ShapeL -> Array v a -> Array v a
+stretch sh _ | badShape sh = error $ "stretch: bad shape " ++ show sh
 stretch sh (A sh' vs) | Just bs <- str sh sh' = A sh $ stretchT bs vs
                       | otherwise = error $ "stretch: incompatible " ++ show (sh, sh')
   where str [] [] = Just []
@@ -182,11 +187,13 @@ stretch sh (A sh' vs) | Just bs <- str sh sh' = A sh $ stretchT bs vs
         str _ _ = Nothing
 
 -- | Change the size of the outermost dimension by replication.
--- Fails if the outermost dimension is not 1.
+-- Fails if the outermost dimension is not 1 or the size is negative.
 {-# INLINE stretchOuter #-}
 stretchOuter :: (HasCallStack) => Int -> Array v a -> Array v a
-stretchOuter s (A (1:sh) vs) =
-  A (s:sh) $ stretchT (True : map (const False) (strides vs)) vs
+stretchOuter s (A (1:sh) vs)
+  | badShape (s:sh) = error $ "stretchOuter: bad shape " ++ show (s:sh)
+  | otherwise =
+      A (s:sh) $ stretchT (True : map (const False) (strides vs)) vs
 stretchOuter _ _ = error "stretchOuter: needs outermost dimension of size 1"
 
 -- | Convert a value to a scalar (rank 0) array.
@@ -204,7 +211,6 @@ unScalar (A [] t) = unScalarT t
 unScalar _ = error "unScalar: not a scalar"
 
 -- | Make an array with all elements having the same value.
--- Fails if an extent is negative.
 -- O(1) time
 {-# INLINE constant #-}
 constant :: (HasCallStack, Vector v, VecElem v a) => ShapeL -> a -> Array v a
@@ -254,7 +260,7 @@ zipWith5A f (A s t) (A s' t') (A s'' t'') (A s''' t''') (A s'''' t'''') | s == s
                                                                         | otherwise = error $ "zipWith5A: shape mismatch " ++ show (s, s', s'', s''', s'''')
 
 -- | Pad each dimension on the low and high side with the given value.
--- Fails if the padding list is longer than the rank.
+-- Fails if the padding list is longer than the rank or a padding is negative.
 -- O(n) time.
 {-# INLINE pad #-}
 pad :: forall a v . (HasCallStack, Vector v, VecElem v a) =>
@@ -262,6 +268,8 @@ pad :: forall a v . (HasCallStack, Vector v, VecElem v a) =>
 pad aps v (A ash at) | length aps > length ash =
                          error $ "pad: rank mismatch "
                                  ++ show (length aps, length ash)
+                     | any (\ (l, h) -> l < 0 || h < 0) aps =
+                         error $ "pad: negative padding " ++ show aps
                      | otherwise = uncurry A $ padT v aps ash at
 
 -- | Do an arbitrary array transposition.
@@ -336,8 +344,8 @@ unravel a = rerank 1 scalar a
 -- @[8,10,3,3,8]@.
 --
 -- E.g., @window [2] (fromList [4] [1,2,3,4]) == fromList [3,2] [1,2, 2,3, 3,4]@
--- Fails if the window list is longer than the rank or a window is larger than
--- its dimension.
+-- Fails if the window list is longer than the rank or a window is negative or
+-- larger than its dimension.
 -- O(1) time.
 --
 -- If the window parameter @ws = [w1,...,wk]@ and @wa = window ws a@ then
@@ -347,7 +355,7 @@ window :: HasCallStack => [Int] -> Array v a -> Array v a
 window aws (A ash (T ss o v))
   | length aws > length ash =
       error $ "window: rank mismatch " ++ show (aws, ash)
-  | (w, s) : _ <- filter (\ (w, s) -> w > s) (zip aws ash) =
+  | (w, s) : _ <- filter (\ (w, s) -> w < 0 || w > s) (zip aws ash) =
       error $ "window: bad window size " ++ show (w, s)
   | otherwise = A rsh (T (ss' ++ ss) o v)
   where rsh = zipWith (\ w s -> s - w + 1) aws ash
@@ -412,7 +420,7 @@ rotate d k a@(A sh _)
 slice :: (HasCallStack) => [(Int, Int)] -> Array v a -> Array v a
 slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
   where (o, rsh) = slc asl ash ats
-        slc ((k,n):sl) (s:sh) (t:ts) | k < 0 || k > s || k+n > s = error $ "slice: out of bounds: slice=" ++ show (k, n) ++ " size=" ++ show s
+        slc ((k,n):sl) (s:sh) (t:ts) | k < 0 || n < 0 || n > s - k = error $ "slice: out of bounds: slice=" ++ show (k, n) ++ " size=" ++ show s
                                      | otherwise = (i + k*t, n:ns) where (i, ns) = slc sl sh ts
         slc (_:_) [] _ = error "slice: slice list too long"
         slc [] sh _ = (ao, sh)
@@ -549,6 +557,7 @@ broadcast :: (HasCallStack, Vector v, VecElem v a) =>
 broadcast ds sh a | length ds /= rank a = error "broadcast: wrong number of broadcasts"
                   | any (\ d -> d < 0 || d >= r) ds = error "broadcast: bad dimension index"
                   | not (ascending ds) = error "broadcast: unordered dimensions"
+                  | badShape sh = error $ "broadcast: bad shape " ++ show sh
                   | otherwise = stretch sh $ reshape rsh a
   where r = length sh
         rsh = [ if i `elem` ds then s else 1 | (i, s) <- zip [0..] sh ]
@@ -566,21 +575,26 @@ update (A sh t) us | all (ok . fst) us = A sh $ updateT sh t us
 
 -- | Generate an array with a function that computes the value for each index.
 {-# INLINE generate #-}
-generate :: (Vector v, VecElem v a) =>
+generate :: (HasCallStack, Vector v, VecElem v a) =>
             ShapeL -> ([Int] -> a) -> Array v a
-generate sh = A sh . generateT sh
+generate sh | badShape sh = error $ "generate: bad shape " ++ show sh
+            | otherwise = A sh . generateT sh
 
 -- | Iterate a function n times.
+-- Fails if n is negative.
 {-# INLINE iterateN #-}
 iterateN :: forall v a .
-            (Vector v, VecElem v a) =>
+            (HasCallStack, Vector v, VecElem v a) =>
             Int -> (a -> a) -> a -> Array v a
-iterateN n f = A [n] . iterateNT n f
+iterateN n f | n < 0 = error $ "iterateN: negative size " ++ show n
+             | otherwise = A [n] . iterateNT n f
 
 -- | Generate a vector from 0 to n-1.
 -- Each element is evaluated to weak head normal form as it is stored.
+-- Fails if n is negative.
 {-# INLINE iota #-}
 iota :: forall v a .
-        (Vector v, VecElem v a, Num a) =>
+        (HasCallStack, Vector v, VecElem v a, Num a) =>
         Int -> Array v a
-iota n = A [n] $ iotaT n
+iota n | n < 0 = error $ "iota: negative size " ++ show n
+       | otherwise = A [n] $ iotaT n

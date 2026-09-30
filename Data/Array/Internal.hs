@@ -178,6 +178,7 @@ rnfViewT sh t@(T ss _ v) = rnf ss `seq` case readRangeT sh t of
 -- | The shape of an array is a list of its dimensions.
 type ShapeL = [Int]
 
+-- A shape with a negative extent.
 badShape :: ShapeL -> Bool
 badShape = any (< 0)
 

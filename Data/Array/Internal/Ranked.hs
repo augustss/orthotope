@@ -154,7 +154,7 @@ stretch :: (HasCallStack) => ShapeL -> Array n a -> Array n a
 stretch s = A . G.stretch s . unA
 
 -- | Change the size of the outermost dimension by replication.
--- Fails if the outermost dimension is not 1.
+-- Fails if the outermost dimension is not 1 or the size is negative.
 stretchOuter :: (HasCallStack, 1 <= n) => Int -> Array n a -> Array n a
 stretchOuter s = A . G.stretchOuter s . unA
 
@@ -169,7 +169,6 @@ unScalar :: Array 0 a -> a
 unScalar = G.unScalar . unA
 
 -- | Make an array with all elements having the same value.
--- Fails if an extent is negative.
 -- O(1) time
 constant :: forall n a . (HasCallStack, KnownNat n) => ShapeL -> a -> Array n a
 constant sh = A . G.constant sh
@@ -204,7 +203,7 @@ zipWith3A :: forall n a b c d . (HasCallStack) =>
 zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 
 -- | Pad each dimension on the low and high side with the given value.
--- Fails if the padding list is longer than the rank.
+-- Fails if the padding list is longer than the rank or a padding is negative.
 -- O(n) time.
 pad :: forall n a . (HasCallStack) =>
        [(Int, Int)] -> a -> Array n a -> Array n a
@@ -250,8 +249,8 @@ unravel = A . G.mapA A . G.unravel . unA
 -- E.g., if the shape of the array is @[10,12,8]@ and
 -- the window size is @[3,3]@ then the resulting array will have shape
 -- @[8,10,3,3,8]@.
--- Fails if the window list is longer than the rank or a window is larger than
--- its dimension.
+-- Fails if the window list is longer than the rank or a window is negative or
+-- larger than its dimension.
 -- O(1) time.
 window :: forall n' n a . (HasCallStack, KnownNat n, KnownNat n') =>
           [Int] -> Array n a -> Array n' a
@@ -393,13 +392,15 @@ generate :: forall n a . (HasCallStack, KnownNat n) =>
 generate sh = A . G.generate sh
 
 -- | Iterate a function n times.
+-- Fails if n is negative.
 {-# INLINE iterateN #-}
-iterateN :: forall a .
+iterateN :: forall a . (HasCallStack) =>
             Int -> (a -> a) -> a -> Array 1 a
 iterateN n f = A . G.iterateN n f
 
 -- | Generate a vector from 0 to n-1.
 -- Each element is evaluated to weak head normal form as it is stored.
+-- Fails if n is negative.
 {-# INLINE iota #-}
-iota :: (Num a) => Int -> Array 1 a
+iota :: (HasCallStack, Num a) => Int -> Array 1 a
 iota = A . G.iota
