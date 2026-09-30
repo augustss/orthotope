@@ -40,20 +40,26 @@ import Test.QuickCheck
   ( Arbitrary (..), Property, choose, conjoin, counterexample, elements
   , forAll, property, shrinkList, vectorOf, (.&&.), (===), (==>) )
 import Views
-  ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, genElems, genOps
-  , genShape, mkViewG, mkViewUpTo, opShape, opSource, testPropertyN, upTo )
+  ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, failsWith
+  , forAllView, genElems, genOps, genShape, mkViewG, mkViewUpTo, opShape
+  , opSource, testPropertyN, upTo, valuesG )
 
 test :: Test
 test = testGroup "DynamicG" $
   backends @Int True ++ [testGroup "Word8" (unboxedBackends @Word8 False)]
 
 -- The properties at each instance of Vector, with elements of an Elem type,
--- allSameA's, whose elements are Doubles, where asked.
+-- allSameA's, whose elements are Doubles, where asked, and prop_share at the
+-- instances of a vector type.
 backends :: forall a . (Elem a, Storable a, VU.Unbox a, Owns (VU.Vector a)) =>
             Bool -> [Test]
 backends nan =
-  [backend @V.Vector @a nan "boxed"] ++ unboxedBackends @a nan
-  ++ [backend @[] @a nan "list"]
+  [backend @V.Vector @a nan True "boxed"] ++ unboxedBackends @a nan
+  -- No prop_share at the list: a list's slice is cells of its own, so
+  -- prop_share would compare False with False.  The clauses on storage of
+  -- prop_pad and prop_copy, as constant there, stay, being parts of properties
+  -- that check more.
+  ++ [backend @[] @a nan False "list"]
 
 -- The properties at the Storable and Unboxed instances, whose code depends
 -- on the element type: the boxed and list instances access the elements only
@@ -62,14 +68,14 @@ unboxedBackends :: forall a . ( Elem a, Storable a, VU.Unbox a
                               , Owns (VU.Vector a) ) =>
                    Bool -> [Test]
 unboxedBackends nan =
-  [ backend @VS.Vector @a nan "Storable"
-  , backend @VU.Vector @a nan "Unboxed"
+  [ backend @VS.Vector @a nan True "Storable"
+  , backend @VU.Vector @a nan True "Unboxed"
   ]
 
 backend :: forall v a . ( I.Vector v, I.VecElem v a, I.VecElem v Double
                         , Elem a, Ord (v a), Owns (v a) ) =>
-           Bool -> String -> Test
-backend nan n = testGroup n $
+           Bool -> Bool -> String -> Test
+backend nan vectorInstance n = testGroup n $
   [ testPropertyN "prop_allSameA" (prop_allSameA @v) | nan ] ++
   [ testPropertyN "prop_toList" (prop_toList @v @a)
   , testPropertyN "prop_compare" (prop_compare @v @a)
@@ -77,7 +83,11 @@ backend nan n = testGroup n $
   , testPropertyN "prop_pad" (prop_pad @v @a)
   , testPropertyN "prop_viewOps" (prop_viewOps @v @a)
   , testPropertyN "prop_mapAViews" (prop_mapAViews @v @a)
+  , testPropertyN "prop_copy" (prop_copy @v @a)
   , testPropertyN "prop_shortRows" (prop_shortRows @v @a nan)
+  ] ++
+  [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
+  [ testPropertyN "prop_show" (prop_show @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   ]
 
@@ -241,6 +251,52 @@ prop_mapAViews v =
       in  toList z === l .&&. I.vToList (toVector z) === l
           .&&. sumA z === sum l .&&. toList (normalize z) === l)
 
+-- normalize gives the view as a normal array, its elements in a vector of just
+-- their number, at offset 0 and with natural strides, and force the same in
+-- storage of its own; reshape to one dimension, append and concatOuter of the
+-- view and a normal array of its shape, of the view and itself and of the view
+-- and, on either side, a normal array of any outer extent up to 4, zipWithA of
+-- the view and the array of its shape either way round, and traverseA in the
+-- applicative of pairs agree with the lists; concatOuter of the view alone, a
+-- concatenation of one part, is the view; and append and concatOuter fail on
+-- scalars.
+prop_copy :: forall v a . ( Owns (v a), I.Vector v, I.VecElem v a, Elem a
+                          , Eq (v a) ) =>
+             View -> Property
+prop_copy v =
+  let x = mkViewUpTo v :: Array v a
+      xsh = shapeL x
+      l = toList x
+      n = length l
+  in  forAll (genElems (-9, 9) n) $ \ ys ->
+      forAll (choose (0, 4)) $ \ k ->
+      forAll (genElems (-9, 9) (k * product (drop 1 xsh))) $ \ ws ->
+      let y = fromList xsh ys
+          w = fromList (k : drop 1 xsh) ws
+          z = normalize x
+          fx = force x
+      in  toList z === l .&&. layoutOf z === (0, drop 1 (scanr (*) 1 xsh), n)
+          .&&. toList fx === l
+          .&&. counterexample "force keeps a larger vector"
+                              (ownsStorage (valuesG fx))
+          .&&. toList (reshape [n] x) === l
+          .&&. toList (zipWithA (-) x y) === zipWith (-) l ys
+          .&&. toList (zipWithA (-) y x) === zipWith (-) ys l
+          .&&. (if null xsh
+                then failsWith "append: bad shape" (append x y)
+                     .&&. failsWith "concatOuter: rank 0 array"
+                                    (concatOuter [x, y, y])
+                else toList (append x y) === l ++ ys
+                     .&&. toList (concatOuter [x, y, y]) === l ++ ys ++ ys
+                     .&&. toList (append x x) === l ++ l
+                     .&&. toList (concatOuter [x, x]) === l ++ l
+                     .&&. toList (append x w) === l ++ ws
+                     .&&. toList (append w x) === ws ++ l
+                     .&&. toList (concatOuter [w, x, w]) === ws ++ l ++ ws
+                     .&&. concatOuter [x] === x)
+          .&&. traverseA (\ e -> ([e], e - 1)) x
+               === (l, fromList xsh (map (subtract 1) l))
+
 -- prop_toList, prop_compare, prop_reduce and, at Doubles, prop_allSameA at
 -- views of 2 to 4 rows of 2 to 17 elements: rows apart at strides 1, 2, -1, -2
 -- and 0, and one row at stride 2 broadcast, where the random views, of extents
@@ -261,6 +317,33 @@ prop_shortRows nan =
             , View [2 * r] [Stride [2], Broadcast [1] [d, r]] ]) $ \ v ->
   prop_toList @v @a v .&&. prop_compare @v @a v .&&. prop_reduce @v @a v
   .&&. (if nan then prop_allSameA @v v else property True)
+
+-- normalize of a non-empty view shares its vector exactly where its elements
+-- lie one after another in order in it, whatever the strides of its dimensions
+-- of extent 1, and a slice of the vector shares it, as one of a list does not;
+-- toVector shares it only there, copying some views with other strides at such
+-- dimensions; force never shares it.
+prop_share :: forall v a . (Owns (v a), I.Vector v, I.VecElem v a, Elem a) =>
+              View -> Property
+prop_share v =
+  let x = mkViewUpTo v :: Array v a
+      (o, _, len) = layoutOf x
+      w = valuesG x
+      l = toList x
+      n = length l
+      part = I.vSlice o n w
+      shared = o + n <= len && I.vToList part == l && sameStorage part w
+  in  n > 0 ==>
+      sameStorage (valuesG (normalize x)) w === shared
+      .&&. counterexample "toVector shares a vector out of order"
+             (shared || not (sameStorage (toVector x) w))
+      .&&. counterexample "force shares its vector"
+             (not (sameStorage (valuesG (force x)) w))
+
+-- An array reads back from its show.
+prop_show :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+             View -> Property
+prop_show v = forAllView v $ \ (x :: Array v a) -> read (show x) === x
 
 -- A call of rotate on an array of shape osh ++ h : t, rotating it k times
 -- along dimension length osh.
