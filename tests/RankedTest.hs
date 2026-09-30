@@ -35,6 +35,10 @@ test = testGroup "Ranked" $
       show_2 = assertEqual "2" "fromList [3,2] [1,4,2,5,3,6]" (show a2)
       eq_1 = assertEqual "1" True (a1 == a1)
       eq_2 = assertEqual "2" False (a1 == a2)
+      -- == looks at the shapes: the elements are alike however they are read.
+      eq_3 = assertEqual "3" False
+               (fromList [2,3] (replicate 6 1)
+                  == (fromList [3,2] (replicate 6 1) :: Array 2 Int))
       ord_1 = assertEqual "1" EQ (a1 `compare` a1)
       ord_2 = assertEqual "2" LT (a1 `compare` a2)
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
@@ -344,6 +348,7 @@ test = testGroup "Ranked" $
         , testCase "show_2" show_2
         , testCase "eq_1" eq_1
         , testCase "eq_2" eq_2
+        , testCase "eq_3" eq_3
         , testCase "ord_1" ord_1
         , testCase "ord_2" ord_2
         , testCase "shapeL_1" shapeL_1

@@ -69,7 +69,7 @@ instance (Vector v, Read a, VecElem v a) => Read (Array v a) where
                     (xs, r4) <- readsPrec 11 r3, product s == length xs]
 
 instance (Vector v, Eq a, VecElem v a, Eq (v a)) => Eq (Array v a) where
-  (A s v) == (A s' v') = s == s' && equalT s v v'
+  (A s v) == (A s' v') = equalT s s' v v'
   {-# INLINE (==) #-}
 
 instance (Vector v, Ord a, Ord (v a), VecElem v a) => Ord (Array v a) where

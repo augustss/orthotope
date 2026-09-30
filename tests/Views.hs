@@ -12,15 +12,23 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- Helpers of the test modules.
-module Views(testPropertyN, assertThrowsIn, genShape) where
+-- Random views and other helpers for the properties of the test modules.
+module Views(testPropertyN, assertThrowsIn, genShape, View(..), mkView
+            , genRawView) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate)
+import Data.Array.Dynamic
+import qualified Data.Array.Internal as I
+import qualified Data.Array.Internal.Dynamic as DI
+import qualified Data.Array.Internal.DynamicG as DG
+import Data.List (sort)
 import Test.Framework (Test, TestOptions' (..), plusTestOptions)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertEqual, assertFailure)
-import Test.QuickCheck (Gen, Testable, choose, vectorOf)
+import Test.QuickCheck
+  ( Arbitrary (..), Gen, Testable, choose, frequency, oneof, shuffle, sublistOf
+  , suchThat, vectorOf )
 
 -- A property checked on a thousand cases rather than the default hundred.
 -- The count is fixed here, so --maximum-generated-tests does not raise it.
@@ -50,3 +58,138 @@ genShape :: Int -> Gen [Int]
 genShape r = do
   r' <- choose (0, r)
   vectorOf r' (choose (0, 4))
+
+-- The operations that make views, for building random views, and Raw sh ss
+-- o k m, which reads the vector of a fresh array of rank 1, less k elements
+-- at its start and m at its end, as an array of shape sh with strides ss
+-- from offset o.
+data Op = Transpose [Int] | Rev [Int] | Slice [(Int, Int)] | Stride [Int]
+        | Window [Int] | Index Int | Broadcast [Int] [Int]
+        | Raw [Int] [Int] Int Int Int
+  deriving Show
+
+-- The shape of the result of an operation on an array of the given shape.
+opShape :: [Int] -> Op -> [Int]
+opShape sh (Transpose is) = map (sh !!) is ++ drop (length is) sh
+opShape sh (Rev _) = sh
+opShape sh (Slice sl) = map snd sl ++ drop (length sl) sh
+opShape sh (Stride ts) =
+  zipWith (\ s t -> (s + t - 1) `div` t) sh ts ++ drop (length ts) sh
+opShape sh (Window ws) =
+  zipWith (\ s w -> s - w + 1) sh ws ++ ws ++ drop (length ws) sh
+opShape sh (Index _) = drop 1 sh
+opShape _ (Broadcast _ sh') = sh'
+opShape _ (Raw sh' _ _ _ _) = sh'
+
+-- A slice of an extent: an offset and a length.
+okSlice :: Int -> Gen (Int, Int)
+okSlice s = do k <- choose (0, s); n <- choose (0, s - k); return (k, n)
+
+-- Strides of 1 to 3, one for each dimension of the shape.
+okStrides :: [Int] -> Gen [Int]
+okStrides = mapM (const (choose (1, 3)))
+
+-- Windows of 0 up to each extent of the shape.
+okWindows :: [Int] -> Gen [Int]
+okWindows = mapM (\ s -> choose (0, s))
+
+-- An operation valid on an array of the given shape.  A window spans at most
+-- two leading dimensions of positive extent, as a broadcast adds at most two:
+-- one over every dimension would double the rank at each window.
+genOp :: [Int] -> Gen Op
+genOp sh = oneof $
+  [ do k <- choose (min r 2, r); Transpose <$> shuffle [0 .. k - 1]
+  , Rev <$> sublistOf [0 .. r - 1]
+  , Slice <$> mapM okSlice sh
+  , Stride <$> okStrides sh
+  , uncurry Broadcast <$> genBroadcast sh
+  ] ++
+  [ do k <- choose (1, min 2 (length ps)); Window <$> okWindows (take k ps)
+  | let ps = takeWhile (> 0) sh, not (null ps) ] ++
+  [ Index <$> choose (0, s - 1) | s : _ <- [sh], s > 0 ]
+  where r = length sh
+
+-- The arguments of a broadcast valid on an array of the given shape.
+genBroadcast :: [Int] -> Gen ([Int], [Int])
+genBroadcast sh = do
+  e <- choose (0, 2)
+  ds <- sort . take r <$> shuffle [0 .. r + e - 1]
+  extra <- vectorOf e (choose (0, 3))
+  let fill i ss xs | i `elem` ds, s : ss' <- ss = s : fill (i + 1) ss' xs
+                   | x : xs' <- xs = x : fill (i + 1) ss xs'
+                   | otherwise = []
+  return (ds, fill (0 :: Int) sh extra)
+  where r = length sh
+
+-- A shape, strides and an offset, and the length of a vector their indices
+-- fit in, often exactly as long as the array.
+genLayout :: Gen ([Int], [Int], Int, Int)
+genLayout = do
+  sh <- genShape 3
+  ts <- vectorOf (length sh) (choose (-4, 4))
+  let lo = sum [ (s - 1) * t | (s, t) <- zip sh ts, s > 0, t < 0 ]
+      hi = sum [ (s - 1) * t | (s, t) <- zip sh ts, s > 0, t > 0 ]
+  exact <- arbitrary
+  slack <- choose (0, 2)
+  let n = if exact then max (hi - lo + 1) (product sh) else hi - lo + 1 + slack
+  pre <- choose (0, n - (hi - lo + 1))
+  return (sh, ts, pre - lo, n)
+
+-- n operations, each valid on the shape the ones before it leave.
+genOps :: Int -> [Int] -> Gen [Op]
+genOps 0 _ = return []
+genOps n sh = do
+  op <- genOp sh
+  (op :) <$> genOps (n - 1) (opShape sh op)
+
+-- A view: the shape of an array made by fromList and the operations to
+-- apply to it.  A prefix of the operations is a view too.
+data View = View [Int] [Op]
+  deriving Show
+
+-- The shape of a view.
+viewShape :: View -> [Int]
+viewShape (View sh ops) = foldl opShape sh ops
+
+-- At least three random views in four have a dimension and no empty one.
+-- One in three starts with Raw.
+instance Arbitrary View where
+  arbitrary = frequency [(1, anyView), (3, anyView `suchThat` nontrivial)]
+    where anyView = frequency [(2, fresh), (1, genRawView)]
+          fresh = do
+            sh <- genShape 3
+            n <- choose (0, 4)
+            View sh <$> genOps n sh
+          nontrivial v =
+            let vsh = viewShape v in not (null vsh) && product vsh > 0
+  shrink (View sh ops) = [ View sh (take i ops) | i <- [0 .. length ops - 1] ]
+
+-- A view that starts with Raw.
+genRawView :: Gen View
+genRawView = do
+  (sh, ss, o, l) <- genLayout
+  k <- choose (0, 3)
+  m <- choose (0, 3)
+  n <- choose (0, 3)
+  View [k + l + m] . (Raw sh ss o k m :) <$> genOps n sh
+
+-- The operation, and the view over the elements given, through DynamicG at
+-- any instance of Vector.
+applyOpG :: (I.Vector v, I.VecElem v a) => Op -> DG.Array v a -> DG.Array v a
+applyOpG (Transpose is) x = DG.transpose is x
+applyOpG (Rev rs) x = DG.rev rs x
+applyOpG (Slice sl) x = DG.slice sl x
+applyOpG (Stride ts) x = DG.stride ts x
+applyOpG (Window ws) x = DG.window ws x
+applyOpG (Index i) x = DG.index x i
+applyOpG (Broadcast ds sh) x = DG.broadcast ds sh x
+applyOpG (Raw sh ss o k m) x =
+  let v = DG.toVector x
+  in DG.A sh (I.T ss o (I.vSlice k (I.vLength v - k - m) v))
+
+mkViewG :: (I.Vector v, I.VecElem v a) => View -> [a] -> DG.Array v a
+mkViewG (View sh ops) xs = foldl (flip applyOpG) (DG.fromList sh xs) ops
+
+-- The view over the elements given, as a boxed Dynamic array.
+mkView :: View -> [a] -> Array a
+mkView v = DI.A . mkViewG v
