@@ -33,10 +33,16 @@ import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck
   ( Arbitrary (..), Property, choose, elements, forAll, property, shrinkList
-  , (.&&.), (===) )
+  , vectorOf, (.&&.), (===) )
 import Views
   ( View (..), assertThrowsIn, assertThrowsWith, failsWith, genRawView, genShape
   , mkView, testPropertyN, valuesG )
+
+-- An Eq whose == evaluates neither argument.
+data L = L deriving Show
+
+instance Eq L where
+  _ == _ = True
 
 test :: Test
 test = testGroup "Dynamic" $
@@ -357,6 +363,25 @@ test = testGroup "Dynamic" $
       reduce_2 = assertEqual "2" (fromList [2] [6,120]) (rerank 1 (reduce (*) 1) a1)
       reduce_3 = assertEqual "3" (fromList [3] [4,10,18]) (rerank 1 (reduce (*) 1) a2)
       foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
+      -- An empty view at the end of a longer vector, so that reading the
+      -- element at the offset fails under the bounds checks.
+      allSameA_1 = assertEqual "1" True (allSameA (slice [(2,0)] a1))
+      -- As allSame . toList, comparing the first element with the others only.
+      allSameA_2 = assertEqual "2" [True, False, False, False, True]
+                                   (map (\ a -> allSameA a)
+                                      [ fromList [1] [nan]
+                                      , fromList [2] [nan, nan]
+                                      , constant [3] nan
+                                      , normalize (constant [3] nan)
+                                      , slice [(0,1)] (fromList [2] [nan, 1]) ])
+        where nan = 0 / 0 :: Double
+      -- No element is evaluated but by ==, here on views of runs of 32, which
+      -- the views of prop_allSameALazy seldom have.
+      allSameA_3 = assertEqual "3" [True, True]
+                                   (map (\ a -> allSameA a)
+                                      [ slice [(0,2),(1,32)] u
+                                      , window [32] (index u 1) ])
+        where u = fromList [2,33] (replicate 66 (undefined :: L))
 
       -- Test fast toVector
       toVector_10 =
@@ -462,6 +487,8 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_readRangeT" prop_readRangeT
         , testPropertyN "prop_eq" prop_eq
         , testPropertyN "prop_mapA" prop_mapA
+        , testPropertyN "prop_allSameA" prop_allSameA
+        , testPropertyN "prop_allSameALazy" prop_allSameALazy
         , testPropertyN "prop_rnf" prop_rnf
         , testPropertyN "prop_convert" prop_convert
         , testCase "slice_1" slice_1
@@ -488,6 +515,9 @@ test = testGroup "Dynamic" $
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3
         , testCase "foldrA_1" foldrA_1
+        , testCase "allSameA_1" allSameA_1
+        , testCase "allSameA_2" allSameA_2
+        , testCase "allSameA_3" allSameA_3
         , testCase "toVector_10" toVector_10
         , testCase "toVector_11" toVector_11
         , testCase "toVector_12" toVector_12
@@ -587,6 +617,21 @@ prop_mapA v =
       .&&. forced y
       .&&. forced (zipWithA (+) x y)
       .&&. forced (zipWith3A (\ a b c -> a + b + c) x y x)
+
+-- allSameA agrees with allSame on the list, NaN included.
+prop_allSameA :: View -> Property
+prop_allSameA v@(View sh _) =
+  forAll (elements [[1], [0 / 0], [1, 2], [0 / 0, 1],
+                    [1, 1, 1, 2 :: Double]]) $ \ pool ->
+  forAll (vectorOf (product sh) (elements pool)) $ \ xs ->
+  let x = mkView v xs
+  in  allSameA x === I.allSame (toList x)
+
+-- allSameA evaluates no element of the view itself, handing each to == as
+-- stored, and reads none of an empty view.
+prop_allSameALazy :: View -> Property
+prop_allSameALazy v@(View sh _) =
+  allSameA (mkView v (replicate (product sh) (undefined :: L))) === True
 
 -- rnf forces every element of the view and no element outside it.
 prop_rnf :: View -> Property
