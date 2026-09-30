@@ -32,7 +32,7 @@ module Data.Array.Internal.RankedS(
   Array(..), Vector, ShapeL, Unbox,
   size, shapeL, rank,
   toList, fromList, toVector, fromVector,
-  normalize,
+  normalize, force,
   scalar, unScalar, constant,
   reshape, stretch, stretchOuter, transpose,
   index, pad,
@@ -48,7 +48,7 @@ module Data.Array.Internal.RankedS(
   broadcast,
   generate, iterateN, iota,
   ) where
-import Control.DeepSeq
+import Control.DeepSeq hiding (force)
 import Data.Coerce(coerce)
 import Data.Data(Data)
 import qualified Data.Vector.Storable as V
@@ -127,6 +127,8 @@ fromList ss = A . G.fromList ss
 
 -- | Convert to a vector with the elements in the linearization order.
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).
+-- The O(1) result can be a slice of a larger vector, which it keeps alive;
+-- 'force' the array first to get a vector of just its elements.
 {-# INLINABLE toVector #-}
 toVector :: forall n a . (Unbox a) => Array n a -> V.Vector a
 toVector = G.toVector . unA
@@ -141,12 +143,26 @@ fromVector :: forall n a . (HasCallStack, Unbox a, KnownNat n) =>
 fromVector ss = A . G.fromVector ss
 
 -- | Make sure the underlying vector is in the linearization order.
+-- Where the elements already lie in that order in one part of the vector,
+-- the result keeps that part without copying it, and so keeps the whole
+-- vector alive; 'force' copies them out.
 -- This is semantically an identity function, but can have big performance
 -- implications.
 -- O(n) or O(1) time.
 {-# INLINABLE normalize #-}
-normalize :: forall n a . (Unbox a, KnownNat n) => Array n a -> Array n a
+normalize :: forall n a . (Unbox a) => Array n a -> Array n a
 normalize = A . G.normalize . unA
+
+-- | Copy the elements of the array into a vector of their own, in the
+-- linearization order, sharing no storage with another array.  This is
+-- especially useful for a view of a large array, such as @'index' a 0@,
+-- which keeps the whole vector of @a@ alive, the elements it does not show
+-- included: forcing it copies just its own elements and allows the large
+-- vector to be garbage collected, if nothing else refers to it.
+-- O(n) time.
+{-# INLINABLE force #-}
+force :: forall n a . (Unbox a) => Array n a -> Array n a
+force = A . G.force . unA
 
 -- | Change the shape of an array.  Fails if the arrays have different number of elements.
 -- O(n) or O(1) time.

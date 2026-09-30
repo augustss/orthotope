@@ -28,7 +28,7 @@ module Data.Array.Internal.DynamicU(
   Array(..), Vector, ShapeL, Unbox,
   size, shapeL, rank,
   toList, fromList, toVector, fromVector,
-  normalize,
+  normalize, force,
   scalar, unScalar, constant,
   reshape, stretch, stretchOuter, transpose,
   index, pad,
@@ -45,7 +45,7 @@ module Data.Array.Internal.DynamicU(
   update,
   generate, iterateN, iota,
   ) where
-import Control.DeepSeq
+import Control.DeepSeq hiding (force)
 import Data.Coerce(coerce)
 import Data.Data(Data)
 import qualified Data.Vector.Unboxed as V
@@ -110,6 +110,8 @@ instance Vector V.Vector where
   vAll = V.all
   {-# INLINE vAny #-}
   vAny = V.any
+  {-# INLINE vForce #-}
+  vForce = V.force
 
 type role Array nominal
 newtype Array a = A { unA :: G.Array V.Vector a }
@@ -166,6 +168,8 @@ fromList ss = A . G.fromList ss
 
 -- | Convert to a vector with the elements in the linearization order.
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).
+-- The O(1) result can be a slice of a larger vector, which it keeps alive;
+-- 'force' the array first to get a vector of just its elements.
 toVector :: (Unbox a) => Array a -> V.Vector a
 toVector = G.toVector . unA
 
@@ -177,12 +181,26 @@ fromVector :: (HasCallStack, Unbox a) => ShapeL -> V.Vector a -> Array a
 fromVector ss = A . G.fromVector ss
 
 -- | Make sure the underlying vector is in the linearization order.
+-- Where the elements already lie in that order in one part of the vector,
+-- the result keeps that part without copying it, and so keeps the whole
+-- vector alive; 'force' copies them out.
 -- This is semantically an identity function, but can have big performance
 -- implications.
 -- O(n) or O(1) time.
 {-# INLINE normalize #-}
 normalize :: (Unbox a) => Array a -> Array a
 normalize = A . G.normalize . unA
+
+-- | Copy the elements of the array into a vector of their own, in the
+-- linearization order, sharing no storage with another array.  This is
+-- especially useful for a view of a large array, such as @'index' a 0@,
+-- which keeps the whole vector of @a@ alive, the elements it does not show
+-- included: forcing it copies just its own elements and allows the large
+-- vector to be garbage collected, if nothing else refers to it.
+-- O(n) time.
+{-# INLINE force #-}
+force :: (Unbox a) => Array a -> Array a
+force = A . G.force . unA
 
 -- | Change the shape of an array.  Fails if the arrays have different number of elements.
 -- O(n) or O(1) time.

@@ -12,9 +12,11 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
+{-# LANGUAGE FlexibleInstances #-}
+{-# LANGUAGE MagicHash #-}
 -- Random views and other helpers for the properties of the test modules.
 module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
-            , genShape, View(..), mkView, genRawView, valuesG) where
+            , genShape, View(..), mkView, genRawView, valuesG, Owns(..)) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate, try)
@@ -23,6 +25,17 @@ import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as DI
 import qualified Data.Array.Internal.DynamicG as DG
 import Data.List (sort)
+import qualified Data.Primitive.Array as P
+import Data.Primitive.ByteArray (ByteArray (..))
+import qualified Data.Vector as V
+import qualified Data.Vector.Primitive as VP
+import qualified Data.Vector.Storable as VS
+import qualified Data.Vector.Unboxed as VU
+import qualified Data.Vector.Unboxed.Base as VUB
+import Foreign.Storable (Storable)
+import GHC.Exts
+  (isTrue#, sameMutableArray#, sameMutableByteArray#, unsafeCoerce#)
+import GHC.ForeignPtr (ForeignPtr (..), ForeignPtrContents (..))
 import Test.Framework (Test, TestOptions' (..), plusTestOptions)
 import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertEqual, assertFailure)
@@ -211,3 +224,30 @@ valuesG (DG.A _ t) = I.values t
 -- The view over the elements given, as a boxed Dynamic array.
 mkView :: View -> [a] -> Array a
 mkView v = DI.A . mkViewG v
+
+-- Whether a vector lies in the storage of another, as a slice of it does.
+class Owns w where
+  sameStorage :: w -> w -> Bool
+
+instance Owns (V.Vector a) where
+  sameStorage w w' = case (V.toArraySlice w, V.toArraySlice w') of
+    ((P.Array a, _, _), (P.Array a', _, _)) ->
+      isTrue# (sameMutableArray# (unsafeCoerce# a) (unsafeCoerce# a'))
+
+instance Storable a => Owns (VS.Vector a) where
+  sameStorage w w' = case (VS.unsafeToForeignPtr0 w,
+                           VS.unsafeToForeignPtr0 w') of
+    ((ForeignPtr _ (PlainPtr m), _), (ForeignPtr _ (PlainPtr m'), _)) ->
+      isTrue# (sameMutableByteArray# m m')
+    ((ForeignPtr _ (MallocPtr m _), _), (ForeignPtr _ (MallocPtr m' _), _)) ->
+      isTrue# (sameMutableByteArray# m m')
+    _ -> False
+
+instance Owns (VU.Vector Int) where
+  sameStorage (VUB.V_Int (VP.Vector _ _ b))
+              (VUB.V_Int (VP.Vector _ _ b')) = sameBytes b b'
+
+-- Whether two byte arrays are one.
+sameBytes :: ByteArray -> ByteArray -> Bool
+sameBytes (ByteArray b) (ByteArray b') =
+  isTrue# (sameMutableByteArray# (unsafeCoerce# b) (unsafeCoerce# b'))

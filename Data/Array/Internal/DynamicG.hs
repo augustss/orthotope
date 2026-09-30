@@ -26,7 +26,7 @@ module Data.Array.Internal.DynamicG(
   Array(..), Vector, VecElem,
   size, shapeL, rank,
   toList, fromList, toVector, fromVector,
-  normalize,
+  normalize, force,
   scalar, unScalar, constant,
   reshape, stretch, stretchOuter, transpose,
   index, pad,
@@ -43,7 +43,7 @@ module Data.Array.Internal.DynamicG(
   update,
   generate, iterateN, iota,
   ) where
-import Control.DeepSeq
+import Control.DeepSeq hiding (force)
 import Control.Monad(replicateM)
 import Data.Data(Data)
 import Data.List(sort)
@@ -117,6 +117,8 @@ toList (A sh t) = toListT sh t
 
 -- | Convert to a vector with the elements in the linearization order.
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).
+-- The O(1) result can be a slice of a larger vector, which it keeps alive;
+-- 'force' the array first to get a vector of just its elements.
 {-# INLINE toVector #-}
 toVector :: (Vector v, VecElem v a) => Array v a -> v a
 toVector (A sh t) = toVectorT sh t
@@ -153,12 +155,28 @@ fromVector ss v | badShape ss = error $ "fromVector: bad shape " ++ show ss
         l = vLength v
 
 -- | Make sure the underlying vector is in the linearization order.
+-- Where the elements already lie in that order in one part of the vector,
+-- the result keeps that part without copying it, and so keeps the whole
+-- vector alive; 'force' copies them out.
 -- This is semantically an identity function, but can have big performance
 -- implications.
 -- O(n) or O(1) time.
 {-# INLINE normalize #-}
 normalize :: (Vector v, VecElem v a) => Array v a -> Array v a
-normalize a = fromVector (shapeL a) $ toVector a
+normalize (A sh t) = A sh $ normalizeT sh t
+
+-- | Copy the elements of the array into a vector of their own, in the
+-- linearization order, sharing no storage with another array.  At the list
+-- instance a whole list need not be copied, and a lazy result keeps alive what
+-- its unevaluated parts refer to.  This is especially useful for a view of
+-- a large array, such as @'index' a 0@, which keeps the whole vector of @a@
+-- alive, the elements it does not show included: forcing it copies just its own
+-- elements and allows the large vector to be garbage collected, if nothing else
+-- refers to it.
+-- O(n) time.
+{-# INLINE force #-}
+force :: (Vector v, VecElem v a) => Array v a -> Array v a
+force (A sh t) = A sh $ forceT sh t
 
 -- | Change the shape of an array.  Fails if the arrays have different number of elements.
 -- O(n) or O(1) time.

@@ -83,6 +83,11 @@ class Vector v where
 
   vFromListN n = vFromList . take n
 
+  -- | The vector with its elements in storage of its own, so that it keeps
+  -- alive no longer vector, as a slice of one does.  It can copy a vector that
+  -- is no slice too.  The vector instances copy by the vector package's force.
+  vForce :: (VecElem v a) => v a -> v a
+
   -- | The vector of no elements.  The default, 'emptyVector', serves the boxed,
   -- Storable and Unboxed vector instances alike.
   vEmpty :: (VecElem v a) => v a
@@ -111,6 +116,9 @@ instance Vector [] where
   vAppend = (++)
   vConcat = concat
   vFold = foldl'
+  -- A slice of a list, once its spine is evaluated, is cells of its own,
+  -- which keep alive no longer list.
+  vForce = id
   vEmpty = []
   vSlice o n = take n . drop o
   vSum = sum
@@ -391,11 +399,53 @@ toVectorListT sh a@(T ats ao v) =
         -- All slices would have length 1, going via a list is faster.
         [vFromListN l $ toListT sh a]
 
+-- The view as a slice of its vector, where its elements lie one after another
+-- in the linearization order there.
+{-# INLINE sliceOfT #-}
+sliceOfT :: (Vector v, VecElem v a) => ShapeL -> T v a -> Maybe (v a)
+sliceOfT sh (T ats ao v)
+  | l < 0 = Nothing
+  | vLength v == l = Just v
+  | otherwise = Just $ vSlice ao l v
+  where !l = denseSize sh ats
+        -- The size of a view of the shape and the strides, whatever the strides
+        -- of its dimensions of extent 1, where its elements lie one after
+        -- another in the linearization order, and otherwise -1.
+        denseSize :: ShapeL -> [Int] -> Int
+        denseSize (s:ss) (t:ts)
+          | s == 1 = n
+          | n < 0 || t /= n = -1
+          | otherwise = t * s
+          where !n = denseSize ss ts
+        denseSize _ _ = 1
+
 {-# INLINE toVectorT #-}
 toVectorT :: (Vector v, VecElem v a) => ShapeL -> T v a -> v a
 toVectorT sh a = case toVectorListT sh a of
   [v] -> v
   l -> vConcat l
+
+-- Put the array into a vector of just its elements, in the linearization
+-- order.  An array whose elements lie one after another in that order in its
+-- vector, whatever the strides of its dimensions of extent 1, keeps the vector,
+-- or the slice of it they fill, which keeps the whole vector alive, and
+-- otherwise has them copied into a new one; 'forceT' copies them out of
+-- a longer vector.
+{-# INLINE normalizeT #-}
+normalizeT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
+normalizeT sh t = fromVectorT sh $ case sliceOfT sh t of
+  Just v -> v
+  Nothing -> toVectorT sh t
+
+-- The array with its elements in a vector of their own, in the linearization
+-- order, which keeps alive no vector the array shares: the part of the vector
+-- that a view reads in that order is copied by 'vForce', and any other view
+-- is put into a new vector by 'toVectorT'.
+{-# INLINE forceT #-}
+forceT :: (Vector v, VecElem v a) => ShapeL -> T v a -> T v a
+forceT sh t = fromVectorT sh $ case sliceOfT sh t of
+  Just v -> vForce v
+  Nothing -> toVectorT sh t
 
 -- Convert to a list of vectors containing altogether the right elements,
 -- but not necessarily in the right order.

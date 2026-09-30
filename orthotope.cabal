@@ -97,6 +97,7 @@ test-suite tests
     base,
     deepseq,
     orthotope,
+    primitive,
     vector,
     QuickCheck,
     HUnit                      >= 1.6.2 && < 1.7,
