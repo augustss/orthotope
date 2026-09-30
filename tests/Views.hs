@@ -20,8 +20,8 @@
 module Views(testPropertyN, failsWith, assertThrowsWith, assertThrowsIn
             , Elem, genElems, upTo, adjustAt, genShape, Op(..), opShape
             , opSource, View(..), viewShape, mkView, genRawView, genOps
-            , applyOpG, mkViewG, mkViewUpTo, forAllView, valuesG, obsD, nested
-            , Owns(..)) where
+            , applyOpG, mkViewG, mkViewUpTo, forAllView, forAllSliced
+            , wrongLengths, valuesG, obsD, nested, Owns(..)) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate, try)
@@ -272,6 +272,22 @@ forAllView :: (I.Vector v, I.VecElem v a, Elem a, Testable p)
            => View -> (DG.Array v a -> p) -> Property
 forAllView v@(View sh _) k =
   forAll (genElems (-9, 9) (product sh)) (k . mkViewG v)
+
+-- A property of a random shape, random elements for it from -9 to 9 and their
+-- vector as a slice of a longer one.
+forAllSliced :: (I.Vector v, I.VecElem v a, Elem a, Testable p)
+             => ([Int] -> [a] -> v a -> p) -> Property
+forAllSliced k =
+  forAll (genShape 3) $ \ sh ->
+  forAll (genElems (-9, 9) (product sh)) $ \ xs ->
+  forAll (choose (0, 3)) $ \ i ->
+  forAll (choose (0, 3)) $ \ j ->
+  k sh xs (I.vSlice i (length xs)
+             (I.vFromList (replicate i 99 ++ xs ++ replicate j 99)))
+
+-- Lists of an element more and, where there is one, of an element fewer.
+wrongLengths :: Num a => [a] -> [[a]]
+wrongLengths xs = (0 : xs) : [ drop 1 xs | not (null xs) ]
 
 -- The vector of an array, its elements outside the view included.
 valuesG :: DG.Array v a -> v a

@@ -20,7 +20,7 @@
 -- list instances of Vector, with Int elements, and Word8 ones at Storable and
 -- Unboxed: the random views of the dynamic test modules as Shaped arrays of
 -- their shapes, and Shaped operations, with their arguments fixed in the types,
--- on arrays of one shape in several layouts.
+-- on arrays of one shape in several layouts; and fromVector's own check.
 module ShapedGTest(test) where
 
 import qualified Data.Array.Internal as I
@@ -40,7 +40,8 @@ import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.QuickCheck
   (Property, choose, conjoin, counterexample, forAll, once, (.&&.), (===))
 import Views
-  (Elem, View, adjustAt, forAllView, nested, obsD, testPropertyN, upTo)
+  (Elem, View, adjustAt, failsWith, forAllSliced, forAllView, nested, obsD,
+   testPropertyN, upTo, wrongLengths)
 
 test :: Test
 test = testGroup "ShapedG" $
@@ -66,6 +67,7 @@ backend :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
            String -> Test
 backend n = testGroup n $
   testPropertyN "prop_views" (prop_views @v @a)
+  : testPropertyN "prop_fromVector" (prop_fromVector @v @a)
   : [ testProperty on (prop_op f g) | (on, f, g) <- ops @v @a ]
 
 -- A random view, as a Shaped array of its shape, gives what it does as a
@@ -270,3 +272,19 @@ ops =
                 :: SG.Array '[0] V.Vector (SG.Array '[3] v a)
         u30 = SG.unravel (SG.fromList [] :: SG.Array '[3,0] v a)
                 :: SG.Array '[3] V.Vector (SG.Array '[0] v a)
+
+-- fromVector makes an array of the elements of a vector, here a slice of a
+-- longer one, which force copies out, and fails on a vector of another length,
+-- its own check.  No other property here runs force, which DynamicGTest runs in
+-- prop_copy at every backend and so leaves out of its prop_fromVector.
+prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                   Property
+prop_fromVector =
+  forAllSliced $ \ sh xs vec ->
+  withShapeP sh $ \ (_ :: Proxy sh) ->
+  let s = SG.fromVector vec :: SG.Array sh v a
+      wrongSize ys =
+        failsWith ("fromVector: size mismatch " ++ show (product sh, length ys))
+                  (SG.fromVector (I.vFromList ys) :: SG.Array sh v a)
+  in  obs s === (sh, xs) .&&. obs (SG.force s) === (sh, xs)
+      .&&. conjoin (map wrongSize (wrongLengths xs))

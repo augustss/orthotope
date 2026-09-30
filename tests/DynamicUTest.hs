@@ -14,14 +14,20 @@
 
 module DynamicUTest(test) where
 
+import Data.Array.Convert (convert)
 import qualified Data.Array.Dynamic as D
+import qualified Data.Array.DynamicG as G
 import Data.Array.DynamicU
+import qualified Data.Array.Internal.DynamicU as DU
 import qualified Data.Vector.Unboxed as V
+import qualified Data.Vector as VB
 import Data.Word (Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (Owns (..), assertThrowsIn)
+import Test.QuickCheck (Property, (.&&.), (===))
+import Views
+  (Owns (..), View, assertThrowsIn, forAllView, testPropertyN, valuesG)
 
 test :: Test
 test = testGroup "DynamicU" $
@@ -374,4 +380,16 @@ test = testGroup "DynamicU" $
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
         ]
-  in  tests
+  in  tests ++ [testPropertyN "prop_convert" prop_convert]
+
+-- convert of a view to the boxed module and back keeps its shape and its
+-- elements in order, and the vector converted is no longer than the view.
+prop_convert :: View -> Property
+prop_convert v =
+  forAllView v $ \ y ->
+  let x = DU.A y :: Array Int
+      d = convert x :: D.Array Int
+  in  D.shapeL d === shapeL x .&&. D.toList d === toList x
+      .&&. convert d === x
+      .&&. VB.length (valuesG (convert d :: G.Array VB.Vector Int))
+             <= length (toList x)

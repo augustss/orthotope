@@ -18,19 +18,21 @@
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
 -- Unboxed and list instances of Vector, prop_share at the first three alone:
--- over random views, but for prop_rotate, prop_longRows, over fixed views of
--- long rows, prop_shortRows, over views of short rows, and prop_ravelOuter,
--- over arrays of fixed inner shapes; with Int elements, and Word8 ones at
--- Storable and Unboxed, but for prop_allSameA, whose elements are Doubles.  The
--- list instance runs the generic code with the lists' own methods.
+-- over random views, but for prop_fromVector, prop_rotate, prop_vZipWith,
+-- which zips the instances' vectors, prop_longRows, over fixed views of long
+-- rows, prop_shortRows, over views of short rows, and prop_ravelOuter, over
+-- arrays of fixed inner shapes; with Int elements, and Word8 ones at Storable
+-- and Unboxed, but for prop_allSameA, whose elements are Doubles.  The list
+-- instance runs the generic code with the lists' own methods.
 module DynamicGTest(test) where
 
+import Control.DeepSeq (deepseq)
 import Data.Array.DynamicG
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.DynamicG as DG
 import Data.Array.Internal.DynamicS ()
 import Data.Array.Internal.DynamicU ()
-import Data.List (sort)
+import Data.List (sort, zipWith4, zipWith5)
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Unboxed as VU
@@ -38,12 +40,12 @@ import Data.Word (Word8)
 import Foreign.Storable (Storable)
 import Test.Framework (Test, testGroup)
 import Test.QuickCheck
-  ( Arbitrary (..), Property, choose, conjoin, counterexample, elements
+  ( Arbitrary (..), Gen, Property, choose, conjoin, counterexample, elements
   , forAll, property, shrinkList, vectorOf, (.&&.), (===), (==>) )
 import Views
   ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, failsWith
-  , forAllView, genElems, genOps, genShape, mkViewG, mkViewUpTo, opShape
-  , opSource, testPropertyN, upTo, valuesG )
+  , forAllSliced, forAllView, genElems, genOps, genShape, mkViewG, mkViewUpTo
+  , opShape, opSource, testPropertyN, upTo, valuesG, wrongLengths )
 
 test :: Test
 test = testGroup "DynamicG" $
@@ -89,11 +91,15 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_shortRows" (prop_shortRows @v @a nan)
   ] ++
   [ testPropertyN "prop_share" (prop_share @v @a) | vectorInstance ] ++
-  [ testPropertyN "prop_show" (prop_show @v @a)
+  [ testPropertyN "prop_zipWith" (prop_zipWith @v @a)
+  , testPropertyN "prop_inView" (prop_inView @v @a)
+  , testPropertyN "prop_fromVector" (prop_fromVector @v @a)
+  , testPropertyN "prop_show" (prop_show @v @a)
   , testPropertyN "prop_rerank" (prop_rerank @v @a)
   , testPropertyN "prop_ravel" (prop_ravel @v @a)
   , testPropertyN "prop_ravelOuter" (prop_ravelOuter @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
+  , testPropertyN "prop_vZipWith" (prop_vZipWith @v @a)
   ]
 
 -- allSameA agrees with allSame on the list, NaN included.
@@ -122,6 +128,17 @@ reversedLayout x =
 -- The offset, the strides and the length of the vector of an array.
 layoutOf :: (I.Vector v, I.VecElem v a) => Array v a -> (Int, [Int], Int)
 layoutOf (DG.A _ t) = (I.offset t, I.strides t, I.vLength (I.values t))
+
+-- The functions of three, four and five elements that the zips apply, each
+-- argument weighted apart, so that arguments out of place show.
+f3 :: Num a => a -> a -> a -> a
+f3 a b c = a + 10 * b + 100 * c
+
+f4 :: Num a => a -> a -> a -> a -> a
+f4 a b c d = f3 a b c + 1000 * d
+
+f5 :: Num a => a -> a -> a -> a -> a -> a
+f5 a b c d e = f4 a b c d + 10000 * e
 
 -- toList, toVector and the vectors toVectorListT lists agree with indexing the
 -- view element by element.
@@ -364,6 +381,60 @@ prop_share v =
       .&&. counterexample "force shares its vector"
              (not (sameStorage (valuesG (force x)) w))
 
+-- zipWith3A, zipWith4A and zipWith5A over the view and normal arrays of
+-- its shape, the view first or last, agree with the lists.
+prop_zipWith :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                View -> Property
+prop_zipWith v =
+  let x = mkViewUpTo v :: Array v a
+      xsh = shapeL x
+      l = toList x
+      ys = genElems (-9, 9) (length l)
+  in  forAll ((,,,) <$> ys <*> ys <*> ys <*> ys) $ \ (ys1, ys2, ys3, ys4) ->
+      let (y1, y2, y3, y4) = (fromList xsh ys1, fromList xsh ys2,
+                              fromList xsh ys3, fromList xsh ys4)
+      in  toList (zipWith3A f3 x y1 y2) === zipWith3 f3 l ys1 ys2
+          .&&. toList (zipWith3A f3 y1 y2 x) === zipWith3 f3 ys1 ys2 l
+          .&&. toList (zipWith4A f4 x y1 y2 y3) === zipWith4 f4 l ys1 ys2 ys3
+          .&&. toList (zipWith4A f4 y1 y2 y3 x) === zipWith4 f4 ys1 ys2 ys3 l
+          .&&. toList (zipWith5A f5 x y1 y2 y3 y4)
+               === zipWith5 f5 l ys1 ys2 ys3 ys4
+          .&&. toList (zipWith5A f5 y1 y2 y3 y4 x)
+               === zipWith5 f5 ys1 ys2 ys3 ys4 l
+
+-- mapA, zipWithA and zipWith3A apply their function to the elements the view
+-- reads and to no other element of its vector, the whole vector of each
+-- result forced.
+prop_inView :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+               View -> Property
+prop_inView v =
+  let x = mkViewUpTo v :: Array v a
+      l = toList x
+      y = fromList (shapeL x) l
+      g e | e `elem` l = e
+          | otherwise = error ("applied outside the view to " ++ show e)
+      forced r = I.vToList (valuesG r) `deepseq` toList r
+  in  forced (mapA g x) === l
+      .&&. forced (zipWithA (\ e _ -> g e) x y) === l
+      .&&. forced (zipWithA (\ _ e -> g e) y x) === l
+      .&&. forced (zipWith3A (\ e _ _ -> g e) x y y) === l
+
+-- fromVector makes an array of the elements of a vector, here a slice of
+-- a longer one, and fails on a vector of another length; iterateN makes
+-- one of the first iterates of a function.
+prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
+                   Property
+prop_fromVector =
+  forAllSliced $ \ sh xs vec ->
+  forAll (choose (0, 9)) $ \ n ->
+  let wrongSize ys =
+        failsWith ("fromVector: size mismatch " ++ show (product sh, length ys))
+                  (fromVector sh (I.vFromList ys) :: Array v a)
+  in  fromVector sh vec === (fromList sh xs :: Array v a)
+      .&&. conjoin (map wrongSize (wrongLengths xs))
+      .&&. iterateN n (* 3) 1
+           === (fromList [n] (take n (iterate (* 3) 1)) :: Array v a)
+
 -- An array reads back from its show.
 prop_show :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
              View -> Property
@@ -468,3 +539,20 @@ prop_rotate (RotateCase osh h t k) =
   in  map toInteger xs == [1 .. toInteger n] ==>
       rotate (length osh) k (fromList (osh ++ h : t) xs :: Array v a)
       === fromList (osh ++ k : h : t) (concatMap rot subs)
+
+-- The zips of the instance's vectors take as many elements as the shortest
+-- vector has, as the list's zips do.
+prop_vZipWith :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
+prop_vZipWith =
+  forAll gen $ \ l1 -> forAll gen $ \ l2 -> forAll gen $ \ l3 ->
+  forAll gen $ \ l4 -> forAll gen $ \ l5 ->
+  let vec = I.vFromList :: [a] -> v a
+  in  I.vToList (I.vZipWith (-) (vec l1) (vec l2)) === zipWith (-) l1 l2
+      .&&. I.vToList (I.vZipWith3 f3 (vec l1) (vec l2) (vec l3))
+           === zipWith3 f3 l1 l2 l3
+      .&&. I.vToList (I.vZipWith4 f4 (vec l1) (vec l2) (vec l3) (vec l4))
+           === zipWith4 f4 l1 l2 l3 l4
+      .&&. I.vToList (I.vZipWith5 f5 (vec l1) (vec l2) (vec l3) (vec l4)
+                                     (vec l5))
+           === zipWith5 f5 l1 l2 l3 l4 l5
+  where gen = choose (0, 4) >>= genElems (-9, 9) :: Gen [a]

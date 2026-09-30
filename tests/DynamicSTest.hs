@@ -12,16 +12,46 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
+{-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 module DynamicSTest(test) where
 
+import Data.Array.Convert (convert)
 import qualified Data.Array.Dynamic as D
+import qualified Data.Array.DynamicG as G
 import Data.Array.DynamicS
+import qualified Data.Array.Internal.DynamicS as DS
+import Data.Int (Int8)
 import qualified Data.Vector.Storable as V
+import qualified Data.Vector as VB
 import Data.Word (Word16, Word32, Word8)
+import Foreign.Ptr (castPtr)
+import Foreign.Storable (Storable (..))
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (Owns (..), assertThrowsIn)
+import Test.QuickCheck (Property, (.&&.), (===))
+import Views
+  (Elem, Owns (..), View, assertThrowsIn, failsWith, forAllView, testPropertyN,
+   valuesG)
+
+-- A Storable of one byte whose peek fails, naming E, on a byte it does not
+-- decode.
+data E = E0 | E1 deriving (Eq, Show, Enum)
+
+instance Storable E where
+  sizeOf _ = 1
+  alignment _ = 1
+  peek p = do
+    w <- peek (castPtr p) :: IO Word8
+    if w <= 1 then return (toEnum (fromIntegral w))
+    else error $ "E: bad byte " ++ show w
+  poke p e = poke (castPtr p) (fromIntegral (fromEnum e) :: Word8)
+
+-- An array of E of the shape, of the bytes as they are.
+bytesE :: [Int] -> [Word8] -> Array E
+bytesE sh bs = fromVector sh (V.unsafeCast (V.fromList bs))
 
 test :: Test
 test = testGroup "DynamicS" $
@@ -110,6 +140,14 @@ test = testGroup "DynamicS" $
       mapA_2 = assertEqual "1" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
+      -- One E of the byte 5, which E does not decode.
+      eOne = bytesE [1] [5]
+      -- An empty view of a broadcast element that does not decode leaves
+      -- it unread, at either argument.
+      zipWithA_3 = assertEqual "3" ([], [])
+                     ( toList (zipWithA (\ _ _ -> E0) (stretch [0] eOne) none)
+                     , toList (zipWithA (\ _ _ -> E0) none (stretch [0] eOne)) )
+        where none = fromList [0] [] :: Array E
       -- The zips of empty views over vectors of one element, here of 1 and 0,
       -- leave the elements alone, which lie outside the views.
       zipWithA_4 = assertEqual "4" [] (toList (zipWithA quot one zero))
@@ -348,6 +386,7 @@ test = testGroup "DynamicS" $
         , testCase "mapA_2" mapA_2
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
+        , testCase "zipWithA_3" zipWithA_3
         , testCase "zipWithA_4" zipWithA_4
         , testCase "zipWith3A_1" zipWith3A_1
         , testCase "zipWith3A_3" zipWith3A_3
@@ -392,4 +431,36 @@ test = testGroup "DynamicS" $
         , testCase "unit_1" unit_1
         , testCase "wholeRuns_1" wholeRuns_1
         ]
-  in  tests
+  -- prop_bitcast has no counterpart in DynamicUTest, the Unboxed modules
+  -- exporting no bitcast.
+  in  tests ++ [ testPropertyN "prop_convert" prop_convert
+              , testPropertyN "prop_bitcast" (prop_bitcast @Int @Word)
+              , testPropertyN "prop_bitcast to Double"
+                              (prop_bitcast @Int @Double)
+              , testGroup "Word8"
+                  [testPropertyN "prop_bitcast" (prop_bitcast @Word8 @Int8)] ]
+
+-- convert of a view to the boxed module and back keeps its shape and its
+-- elements in order, and the vector converted is no longer than the view.
+prop_convert :: View -> Property
+prop_convert v =
+  forAllView v $ \ y ->
+  let x = DS.A y :: Array Int
+      d = convert x :: D.Array Int
+  in  D.shapeL d === shapeL x .&&. D.toList d === toList x
+      .&&. convert d === x
+      .&&. VB.length (valuesG (convert d :: G.Array VB.Vector Int))
+             <= length (toList x)
+
+-- bitcast of a view to a type b of the same size keeps the bits of each
+-- element, and bitcast to a type of another size, or of size 0, fails.
+prop_bitcast :: forall a b . (Elem a, Unbox a, Unbox b) => View -> Property
+prop_bitcast v =
+  forAllView v $ \ y ->
+  let x = DS.A y :: Array a
+      w = bitcast x :: Array b
+  in  V.unsafeCast (toVector w) === toVector x .&&. bitcast w === x
+      .&&. failsWith (msg (sizeOf (0 :: a), sizeOf (0 :: Word16)))
+                     (bitcast x :: Array Word16)
+      .&&. failsWith (msg (sizeOf (0 :: a), sizeOf ())) (bitcast x :: Array ())
+  where msg szs = "bitcast: the types must have the same size. " ++ show szs

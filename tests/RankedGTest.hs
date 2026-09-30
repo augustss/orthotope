@@ -24,9 +24,9 @@
 -- and Unboxed: the random views of the dynamic test modules as Ranked arrays
 -- of their ranks, every operation of those views done by Ranked, and the
 -- operations whose ranks their types fix on the random views of rank 3, rotate
--- also on those of ranks 1 and 2, and the arrays built from nothing; and ravel
--- of outer arrays of other layouts than unravel's, against Ranked's slice, rev
--- and stride.
+-- also on those of ranks 1 and 2, and the arrays built from nothing; ravel of
+-- outer arrays of other layouts than unravel's, against Ranked's slice, rev and
+-- stride; and fromVector's own checks.
 module RankedGTest(test) where
 
 import Control.DeepSeq (NFData, force)
@@ -48,8 +48,9 @@ import Test.QuickCheck
   ( Arbitrary (..), Property, choose, conjoin, counterexample, forAll
   , ioProperty, property, suchThat, (.&&.), (===) )
 import Views
-  ( Elem, Op (..), View (..), adjustAt, applyOpG, forAllView, genElems, nested
-  , obsD, testPropertyN, upTo, viewShape )
+  ( Elem, Op (..), View (..), adjustAt, applyOpG, failsWith, forAllSliced
+  , forAllView, genElems, nested, obsD, testPropertyN, upTo, viewShape
+  , wrongLengths )
 
 test :: Test
 test = testGroup "RankedG" $
@@ -79,6 +80,7 @@ backend n = testGroup n
   , testPropertyN "prop_rank3" (prop_rank3 @v @a)
   , testPropertyN "prop_ravelOuter" (prop_ravelOuter @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
+  , testPropertyN "prop_fromVector" (prop_fromVector @v @a)
   ]
 
 -- Run the continuation at the rank given, as a type.
@@ -288,3 +290,24 @@ prop_rotate =
   in  if DG.rank x == 1 then rot 0 (RG.rotate @0 @1 k (toR x :: RG.Array 1 v a))
       else rot 0 (RG.rotate @0 @2 k (toR x :: RG.Array 2 v a))
            .&&. rot 1 (RG.rotate @1 @1 k (toR x :: RG.Array 2 v a))
+
+-- fromVector makes an array of the elements of a vector, here a slice of a
+-- longer one, which force copies out, and fails on a vector of another length,
+-- a shape of another rank and a bad shape, its own checks.  No other property
+-- here runs force, which DynamicGTest runs in prop_copy at every backend and so
+-- leaves out of its prop_fromVector.
+prop_fromVector :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
+                   Property
+prop_fromVector =
+  forAllSliced $ \ sh xs vec ->
+  withRank (length sh) $ \ (_ :: Proxy n) ->
+  let r = RG.fromVector sh vec :: RG.Array n v a
+      fails msg sh' v' = failsWith ("fromVector: " ++ msg)
+                                   (RG.fromVector sh' v' :: RG.Array n v a)
+      wrongSize ys = fails ("size mismatch " ++ show (product sh, length ys))
+                           sh (I.vFromList ys)
+  in  obs r === (sh, xs) .&&. obs (RG.force r) === (sh, xs)
+      .&&. conjoin (map wrongSize (wrongLengths xs))
+      .&&. fails ("rank mismatch " ++ show (length sh + 1, length sh))
+                 (1 : sh) vec
+      .&&. fails ("bad shape " ++ show (-1 : sh)) (-1 : sh) vec
