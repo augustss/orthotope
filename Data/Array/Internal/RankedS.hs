@@ -430,6 +430,7 @@ iterateN :: forall a . (Unbox a) =>
 iterateN n f = A . G.iterateN n f
 
 -- | Generate a vector from 0 to n-1.
+-- Each element is evaluated to weak head normal form as it is stored.
 {-# INLINE iota #-}
-iota :: (Unbox a, Enum a, Num a) => Int -> Array 1 a
+iota :: (Unbox a, Num a) => Int -> Array 1 a
 iota = A . G.iota

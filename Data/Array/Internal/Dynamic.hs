@@ -439,6 +439,7 @@ iterateN :: Int -> (a -> a) -> a -> Array a
 iterateN n f = A . G.iterateN n f
 
 -- | Generate a vector from 0 to n-1.
+-- Each element is evaluated to weak head normal form as it is stored.
 {-# INLINE iota #-}
-iota :: (Enum a, Num a) => Int -> Array a
+iota :: (Num a) => Int -> Array a
 iota = A . G.iota

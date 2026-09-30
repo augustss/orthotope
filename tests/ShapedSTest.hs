@@ -18,6 +18,7 @@ module ShapedSTest(test) where
 
 import qualified Data.Array.Shaped as S
 import Data.Array.ShapedS
+import Data.Word (Word8)
 import qualified Data.Vector.Storable as V
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
@@ -87,6 +88,8 @@ test = testGroup "ShapedS" $
                                     (toList (broadcast @'[1] @'[2,3]
                                                (fromList [1,2,3]
                                                   :: Array '[3] Int)))
+      iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
+                               (toList (iota :: Array '[300] Word8))
       mapA_1 = assertEqual "1" (fromList [2..7]) (mapA succ a1)
       mapA_2 = assertEqual "1" (fromList [2,5,3,6,4,7]) (mapA succ a2)
       zipWithA_1 = assertEqual "1" (fromList [2,4..12]) (zipWithA (+) a1 a1)
@@ -271,6 +274,7 @@ test = testGroup "ShapedS" $
         , testCase "broadcast_1" broadcast_1
         , testCase "broadcast_2" broadcast_2
         , testCase "broadcast_3" broadcast_3
+        , testCase "iota_1" iota_1
         , testCase "mapA_1" mapA_1
         , testCase "mapA_2" mapA_2
         , testCase "zipWithA_1" zipWithA_1
