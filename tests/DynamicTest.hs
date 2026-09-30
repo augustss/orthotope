@@ -91,6 +91,16 @@ test = testGroup "Dynamic" $
                                (toList (iota 300 :: Array Word8))
       mapA_1 = assertEqual "1" (fromList [2,3] [2..7]) (mapA succ a1)
       mapA_2 = assertEqual "1" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
+      -- mapA maps only the part of the vector a view reads, and a broadcast
+      -- of a view that skips elements without its broadcast dimensions.
+      mapA_3 = assertEqual "3" [100, 100, 2]
+                 [ vlen (mapA (+ 1)
+                          (stretch [1000,100] (reshape [1,100] (index m 3))))
+                 , vlen (mapA (+ 1) (window [50] (iota 100 :: Array Int)))
+                 , vlen (mapA (+ 1)
+                          (broadcast [1] [1000,2]
+                             (stride [2] (fromList [3] [1,2,3 :: Int])))) ]
+        where m = fromList [10,100] [1..1000] :: Array Int
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
       zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
@@ -387,6 +397,7 @@ test = testGroup "Dynamic" $
         , testCase "iota_1" iota_1
         , testCase "mapA_1" mapA_1
         , testCase "mapA_2" mapA_2
+        , testCase "mapA_3" mapA_3
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
         , testCase "zipWith3A_1" zipWith3A_1
@@ -429,6 +440,7 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_rotate" prop_rotate
         , testPropertyN "prop_readRangeT" prop_readRangeT
         , testPropertyN "prop_eq" prop_eq
+        , testPropertyN "prop_mapA" prop_mapA
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
         , testCase "slice_3" slice_3
@@ -459,9 +471,13 @@ test = testGroup "Dynamic" $
         ]
   in  tests
 
+-- The vector of the array.
+valuesOf :: Array a -> V.Vector a
+valuesOf (DI.A (DG.A _ t)) = I.values t
+
 -- The length of the vector of the array.
 vlen :: Array a -> Int
-vlen (DI.A (DG.A _ t)) = V.length (I.values t)
+vlen x = V.length (valuesOf x)
 
 -- A call of rotate on an array of shape osh ++ h : t, rotating it k times
 -- along dimension length osh.
@@ -532,3 +548,16 @@ prop_eq v =
       y = mapA (`div` 2) x
   in  (x == x) === True .&&. (x == y) === (toList x == toList y)
       .&&. (x == normalize x) === True
+
+-- mapA agrees with map on the list, and mapA, zipWithA and zipWith3A apply
+-- their function to no element outside the view, which a strict vector would
+-- force.
+prop_mapA :: View -> Property
+prop_mapA v =
+  let x = mkViewOnly v
+      y = mapA (* 2) x
+      forced a = V.all (\ e -> e `seq` True) (valuesOf a)
+  in  toList y === map (* 2) (toList x)
+      .&&. forced y
+      .&&. forced (zipWithA (+) x y)
+      .&&. forced (zipWith3A (\ a b c -> a + b + c) x y x)

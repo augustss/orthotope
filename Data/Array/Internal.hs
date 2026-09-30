@@ -439,11 +439,37 @@ indexT _ _ = error "indexT: violated contract: rank 0"
 stretchT :: [Bool] -> T v a -> T v a
 stretchT bs (T ss o v) = T (zipWith (\ b s -> if b then 0 else s) bs ss) o v
 
--- Map over the array elements.
+-- Map over the array elements.  A view that skips elements is mapped
+-- without its broadcast dimensions, which then repeat the result.
+-- Future TODO: a view that skips elements and reads others more than
+-- once, as a window over a stride does, is built whole, so f runs once
+-- per element of the view, not once per element it reads.  The plan: in
+-- the view without its broadcast dimensions, merge every two axes of one
+-- stride, of extents n and k, into one of extent n + k - 1, which leaves
+-- the footprint, the elements the view reads; where the footprint reads
+-- each of them once, build it with toVectorT, map f over that, and give the
+-- result the view's axes at offset 0, each with the stride its footprint
+-- axis has in the new vector; otherwise build the view whole, as now.
 {-# INLINE mapT #-}
 mapT :: (Vector v, VecElem v a, VecElem v b) => ShapeL -> (a -> b) -> T v a -> T v b
-mapT sh f (T ss o v) | product sh >= vLength v = T ss o (vMap f v)
-mapT sh f t = fromVectorT sh $ vMap f $ toVectorT sh t
+mapT sh f t@(T ss o v) | Range lo n <- readRangeT sh t =
+  T ss (o - lo) (vMap f (vSlice lo n v))
+mapT sh _ _ | 0 `elem` sh = emptyT sh
+mapT sh f t = broadcastT bs $ fromVectorT rsh $ vMap f $ toVectorT rsh r
+  where (bs, rsh, r) = dropBroadcastT sh t
+
+-- The view broadcast along the dimensions flagged True, at stride 0, each other
+-- dimension taking the next of the array's strides in order.
+{-# INLINE broadcastT #-}
+broadcastT :: [Bool] -> T v a -> T v a
+broadcastT bc (T ats o v) = T (go bc ats) o v
+  where go (True : bs) ss = 0 : go bs ss
+        go (False : bs) (s : ss) = s : go bs ss
+        go [] _ = []
+        go (False : _) [] =
+          error $
+            "broadcastT: violated contract: fewer strides than dimensions "
+              ++ "not broadcast " ++ show (bc, ats)
 
 -- Zip two arrays with a function.
 {-# INLINE zipWithT #-}
