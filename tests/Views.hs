@@ -13,11 +13,21 @@
 -- limitations under the License.
 
 -- Helpers of the test modules.
-module Views(assertThrowsIn) where
+module Views(testPropertyN, assertThrowsIn, genShape) where
 
 import Control.DeepSeq (NFData, deepseq)
 import Control.Exception (ErrorCall (..), catch, evaluate)
+import Test.Framework (Test, TestOptions' (..), plusTestOptions)
+import Test.Framework.Providers.QuickCheck2 (testProperty)
 import Test.HUnit (Assertion, assertEqual, assertFailure)
+import Test.QuickCheck (Gen, Testable, choose, vectorOf)
+
+-- A property checked on a thousand cases rather than the default hundred.
+-- The count is fixed here, so --maximum-generated-tests does not raise it.
+testPropertyN :: Testable p => String -> p -> Test
+testPropertyN name =
+  plusTestOptions mempty { topt_maximum_generated_tests = Just 1000 }
+    . testProperty name
 
 -- Evaluating the value to WHNF fails with an error whose part before its first
 -- colon is the name, the assertion labelled s; the whole message is evaluated,
@@ -35,3 +45,8 @@ assertThrowsIn s f a = assertWhnfThrowsIn s f (a `deepseq` a)
 -- function that failed.
 nameIn :: String -> String
 nameIn = takeWhile (/= ':')
+
+genShape :: Int -> Gen [Int]
+genShape r = do
+  r' <- choose (0, r)
+  vectorOf r' (choose (0, 4))

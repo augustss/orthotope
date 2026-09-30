@@ -16,12 +16,16 @@ module DynamicTest(test) where
 
 import Data.Array.Dynamic
 import qualified Data.Array.Internal as I
+import qualified Data.Array.Internal.Dynamic as DI
+import qualified Data.Array.Internal.DynamicG as DG
 import qualified Data.Vector as V
 import Data.Word (Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (assertThrowsIn)
+import Test.QuickCheck
+  (Arbitrary (..), Property, choose, shrinkList, (===))
+import Views (assertThrowsIn, genShape, testPropertyN)
 
 test :: Test
 test = testGroup "Dynamic" $
@@ -253,6 +257,25 @@ test = testGroup "Dynamic" $
                                  (rotate 1 4 $ fromList [2, 3, 2] [1 .. 12::Int])
       rotate_3 = assertThrowsIn "3" "rotate"
                                 (rotate 0 (-2) $ fromList [3] [1,2,3::Int])
+      rotate_5 = assertEqual "5" (fromList [2, 5, 3, 2]
+                                           [3, 4, 5, 6, 1, 2,
+                                            1, 2, 3, 4, 5, 6,
+                                            5, 6, 1, 2, 3, 4,
+                                            3, 4, 5, 6, 1, 2,
+                                            1, 2, 3, 4, 5, 6,
+                                            9, 10, 11, 12, 7, 8,
+                                            7, 8, 9, 10, 11, 12,
+                                            11, 12, 7, 8, 9, 10,
+                                            9, 10, 11, 12, 7, 8,
+                                            7, 8, 9, 10, 11, 12])
+                                 (rotate 1 5
+                                   $ fromList [2, 3, 2] [1 .. 12::Int])
+      rotate_6 = assertEqual "6" (fromList [3,1] [5,5,5])
+                                 (rotate 0 3 $ fromList [1] [5::Int])
+      rotate_7 = assertEqual "7" (fromList [0,2,3] [])
+                                 (rotate 1 2 $ fromList [0,3] ([] :: [Int]))
+      rotate_8 = assertEqual "8" 0  -- the empty rotation keeps no vector alive
+                                 (vlen (rotate 1 2 (slice [(0,0)] a1)))
       rotate_9 = assertThrowsIn "9" "rotate"
                                 (rotate (-1) 2 $ fromList [3] [1,2,3::Int])
       slice_1 = assertEqual "1" (fromList [2,2,1] [8,12,20,24])
@@ -391,7 +414,12 @@ test = testGroup "Dynamic" $
         , testCase "stride_6" stride_6
         , testCase "rotate_1" rotate_1
         , testCase "rotate_3" rotate_3
+        , testCase "rotate_5" rotate_5
+        , testCase "rotate_6" rotate_6
+        , testCase "rotate_7" rotate_7
+        , testCase "rotate_8" rotate_8
         , testCase "rotate_9" rotate_9
+        , testPropertyN "prop_rotate" prop_rotate
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
         , testCase "slice_3" slice_3
@@ -421,3 +449,39 @@ test = testGroup "Dynamic" $
         , testCase "toVector_15" toVector_15
         ]
   in  tests
+
+-- The length of the vector of the array.
+vlen :: Array a -> Int
+vlen (DI.A (DG.A _ t)) = V.length (I.values t)
+
+-- A call of rotate on an array of shape osh ++ h : t, rotating it k times
+-- along dimension length osh.
+data RotateCase = RotateCase [Int] Int [Int] Int
+  deriving Show
+
+instance Arbitrary RotateCase where
+  arbitrary = RotateCase <$> genShape 2 <*> choose (0, 4) <*> genShape 2
+                         <*> choose (0, 12)
+  shrink (RotateCase osh h t k) =
+    [ RotateCase osh' h t k | osh' <- shrinkList shrinkExtent osh ] ++
+    [ RotateCase osh h' t k | h' <- shrinkExtent h ] ++
+    [ RotateCase osh h t' k | t' <- shrinkList shrinkExtent t ] ++
+    [ RotateCase osh h t k' | k' <- shrinkExtent k ]
+
+shrinkExtent :: Int -> [Int]
+shrinkExtent = filter (>= 0) . shrink
+
+-- rotate against a list model: the i'th of the k rotations of a subarray
+-- is the subarray rotated left by k-1-i rows.
+prop_rotate :: RotateCase -> Property
+prop_rotate (RotateCase osh h t k) =
+  let m = product t
+      xs = [1 .. product (osh ++ h : t)] :: [Int]
+      rows ys = [ take m (drop (i * m) ys) | i <- [0 .. h - 1] ]
+      rotL j rs = let j' = j `mod` max 1 h in drop j' rs ++ take j' rs
+      rot ys = concat [ concat (rotL (k - 1 - i) (rows ys))
+                      | i <- [0 .. k - 1] ]
+      subs = [ take (h * m) (drop (j * h * m) xs)
+             | j <- [0 .. product osh - 1] ]
+  in  rotate (length osh) k (fromList (osh ++ h : t) xs)
+      === fromList (osh ++ k : h : t) (concatMap rot subs)

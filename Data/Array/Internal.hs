@@ -15,6 +15,7 @@
 {-# OPTIONS_GHC -Wno-incomplete-uni-patterns #-}
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE BangPatterns #-}
+{-# LANGUAGE DefaultSignatures #-}
 {-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE FlexibleInstances #-}
@@ -33,6 +34,7 @@ import qualified Data.DList as DL
 import Data.Kind (Type)
 import Data.List(foldl', zipWith4, zipWith5, sortBy, sortOn, foldl1')
 import Data.Proxy
+import qualified Data.Vector.Generic as VG
 import GHC.Exts(Constraint, build)
 import GHC.Generics(Generic)
 import GHC.TypeLits(KnownNat, natVal)
@@ -77,6 +79,12 @@ class Vector v where
 
   vFromListN n = vFromList . take n
 
+  -- | The vector of no elements.  The default, 'emptyVector', serves the boxed,
+  -- Storable and Unboxed vector instances alike.
+  vEmpty :: (VecElem v a) => v a
+  default vEmpty :: (VecElem v a, VG.Vector v a) => v a
+  vEmpty = emptyVector
+
 class None a
 instance None a
 
@@ -99,6 +107,7 @@ instance Vector [] where
   vAppend = (++)
   vConcat = concat
   vFold = foldl'
+  vEmpty = []
   vSlice o n = take n . drop o
   vSum = sum
   vProduct = product
@@ -290,6 +299,15 @@ toUnorderedVectorT sh a = case toUnorderedVectorListT sh a of
 {-# INLINE fromVectorT #-}
 fromVectorT :: ShapeL -> v a -> T v a
 fromVectorT sh = T (tail $ getStridesT sh) 0
+
+-- The array of a shape with an extent 0, which has no elements.
+{-# INLINE emptyT #-}
+emptyT :: (Vector v, VecElem v a) => ShapeL -> T v a
+emptyT sh = fromVectorT sh vEmpty
+
+-- The vector of no elements that the class default 'vEmpty' is.
+emptyVector :: VG.Vector v a => v a
+emptyVector = VG.empty
 
 -- Convert from a list
 {-# INLINE fromListT #-}

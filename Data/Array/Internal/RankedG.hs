@@ -395,20 +395,25 @@ rotate :: forall d p v a.
           KnownNat (p + 1)
           ) =>
           Int -> Array (p + d) v a -> Array (p + d + 1) v a
-rotate k a
+rotate k a@(A sh _)
   | k < 0 = error $ "rotate: dimension out of range or negative count "
-                    ++ show (valueOf @d :: Int, k, length (shapeL a))
+                    ++ show (valueOf @d :: Int, k, length sh)
+  | 0 `elem` sh' = A sh' $ emptyT sh'  -- no elements
   | otherwise = rerank @d @p @(p + 1) f a
  where
+  (osh, ish) = splitAt (valueOf @d) sh
+  sh' = osh ++ k : ish
   f :: Array p v a -> Array (p + 1) v a
   f arr = let h:t = shapeL arr
               m = product t
               n = h * m
+              -- copies to fit k windows n + m apart
+              c = k + (k + h - 2) `quot` h
               arr' = reshape @(p + 1) @p (1:h:t) arr
-              repeated = stretchOuter (k + 1) arr'
-              flattened = reshape @1 @(p + 1) [(k + 1) * n] repeated
+              repeated = stretchOuter c arr'
+              flattened = reshape @1 @(p + 1) [c * n] repeated
               batched = window @2 @1 [n] flattened
-              strided = stride [n + m] batched
+              strided = slice [(0, k)] (stride [n + m] batched)
           in rev [0] (reshape (k:h:t) strided)
 
 -- | Extract a slice of an array.
