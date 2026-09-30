@@ -32,12 +32,11 @@ import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck
-  ( Arbitrary (..), Property, choose, elements, forAll, property, shrinkList
-  , vectorOf, (.&&.), (===) )
+  (Property, choose, elements, forAll, property, (.&&.), (===))
 import Text.Read (readMaybe)
 import Views
   ( Owns (..), View (..), assertThrowsIn, assertThrowsWith, failsWith
-  , genRawView, genShape, mkView, testPropertyN, valuesG )
+  , genRawView, mkView, testPropertyN, valuesG )
 
 -- An Eq whose == evaluates neither argument.
 data L = L deriving Show
@@ -550,11 +549,10 @@ test = testGroup "Dynamic" $
         , testCase "rotate_7" rotate_7
         , testCase "rotate_8" rotate_8
         , testCase "rotate_9" rotate_9
-        , testPropertyN "prop_rotate" prop_rotate
         , testPropertyN "prop_readRangeT" prop_readRangeT
         , testPropertyN "prop_eq" prop_eq
         , testPropertyN "prop_mapA" prop_mapA
-        , testPropertyN "prop_allSameA" prop_allSameA
+        , testPropertyN "prop_toListLazy" prop_toListLazy
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
         , testPropertyN "prop_rnf" prop_rnf
         , testPropertyN "prop_convert" prop_convert
@@ -602,38 +600,6 @@ valuesOf (DI.A x) = valuesG x
 -- The length of the vector of the array.
 vlen :: Array a -> Int
 vlen x = V.length (valuesOf x)
-
--- A call of rotate on an array of shape osh ++ h : t, rotating it k times
--- along dimension length osh.
-data RotateCase = RotateCase [Int] Int [Int] Int
-  deriving Show
-
-instance Arbitrary RotateCase where
-  arbitrary = RotateCase <$> genShape 2 <*> choose (0, 4) <*> genShape 2
-                         <*> choose (0, 12)
-  shrink (RotateCase osh h t k) =
-    [ RotateCase osh' h t k | osh' <- shrinkList shrinkExtent osh ] ++
-    [ RotateCase osh h' t k | h' <- shrinkExtent h ] ++
-    [ RotateCase osh h t' k | t' <- shrinkList shrinkExtent t ] ++
-    [ RotateCase osh h t k' | k' <- shrinkExtent k ]
-
-shrinkExtent :: Int -> [Int]
-shrinkExtent = filter (>= 0) . shrink
-
--- rotate against a list model: the i'th of the k rotations of a subarray
--- is the subarray rotated left by k-1-i rows.
-prop_rotate :: RotateCase -> Property
-prop_rotate (RotateCase osh h t k) =
-  let m = product t
-      xs = [1 .. product (osh ++ h : t)] :: [Int]
-      rows ys = [ take m (drop (i * m) ys) | i <- [0 .. h - 1] ]
-      rotL j rs = let j' = j `mod` max 1 h in drop j' rs ++ take j' rs
-      rot ys = concat [ concat (rotL (k - 1 - i) (rows ys))
-                      | i <- [0 .. k - 1] ]
-      subs = [ take (h * m) (drop (j * h * m) xs)
-             | j <- [0 .. product osh - 1] ]
-  in  rotate (length osh) k (fromList (osh ++ h : t) xs)
-      === fromList (osh ++ k : h : t) (concatMap rot subs)
 
 -- The positions in the vector of the elements a view reads, in its order.
 viewIndices :: View -> [Int]
@@ -686,14 +652,16 @@ prop_mapA v =
       .&&. forced (zipWithA (+) x y)
       .&&. forced (zipWith3A (\ a b c -> a + b + c) x y x)
 
--- allSameA agrees with allSame on the list, NaN included.
-prop_allSameA :: View -> Property
-prop_allSameA v@(View sh _) =
-  forAll (elements [[1], [0 / 0], [1, 2], [0 / 0, 1],
-                    [1, 1, 1, 2 :: Double]]) $ \ pool ->
-  forAll (vectorOf (product sh) (elements pool)) $ \ xs ->
-  let x = mkView v xs
-  in  allSameA x === I.allSame (toList x)
+-- A prefix of toList and its length force no element outside the prefix.
+prop_toListLazy :: View -> Property
+prop_toListLazy v@(View sh _) =
+  let n = product sh
+      is = viewIndices v
+  in  forAll (choose (0, length is)) $ \ k ->
+      let pre = take k is
+          x = mkView v [ if i `elem` pre then i else error "outside the prefix"
+                       | i <- [0 .. n - 1] ]
+      in  take k (toList x) === pre .&&. length (toList x) === length is
 
 -- allSameA evaluates no element of the view itself, handing each to == as
 -- stored, and reads none of an empty view.

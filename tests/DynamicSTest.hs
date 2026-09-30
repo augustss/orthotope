@@ -17,7 +17,7 @@ module DynamicSTest(test) where
 import qualified Data.Array.Dynamic as D
 import Data.Array.DynamicS
 import qualified Data.Vector.Storable as V
-import Data.Word (Word8)
+import Data.Word (Word16, Word32, Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
@@ -52,6 +52,11 @@ test = testGroup "DynamicS" $
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
       toVector_1 = assertEqual "1" (V.fromList [1,2,3,4,5,6]) (toVector a1)
       toVector_2 = assertEqual "2" (V.fromList [1,4,2,5,3,6]) (toVector a2)
+      -- toVector of a transposed view, for elements of two and of four bytes.
+      toVector_9 = assertEqual "9" (V.fromList [1,4,2,5,3,6 :: Word16])
+                     (toVector (transpose [1,0] (fromList [2,3] [1..6])))
+      toVector_10 = assertEqual "10" (V.fromList [1,4,2,5,3,6 :: Word32])
+                      (toVector (transpose [1,0] (fromList [2,3] [1..6])))
       fromList_1 = assertThrowsIn "sh" "fromList" (fromList [] [1,2::Int])
       fromList_2 = assertThrowsIn "sh" "fromList" (fromList [4,5] [1,2::Int])
       fromVector_1 = assertEqual "1" a1 (fromVector [2,3] $ V.fromList [1..6])
@@ -286,6 +291,15 @@ test = testGroup "DynamicS" $
                                       , normalize (constant [3] nan)
                                       , slice [(0,1)] (fromList [2] [nan, 1]) ])
         where nan = 0 / 0 :: Double
+      -- A strided view of elements of size 0.
+      unit_1 = let u = fromList [2,3] (replicate 6 ()) :: Array ()
+               in  assertEqual "1" 6 (V.length (toVector (transpose [1,0] u)))
+      -- Rows of 600 Word8s, 600 bytes.
+      wholeRuns_1 = assertEqual "1" [ fromIntegral (1000 * i + j)
+                                    | i <- [0 .. 9 :: Int], j <- [0 .. 599] ]
+                      (V.toList (toVector (slice [(0, 10), (0, 600)] w8)))
+        where w8 = fromList [10, 1000]
+                     [ fromIntegral k | k <- [0 .. 9999 :: Int] ] :: Array Word8
 
       tests =
         [ testCase "show_1" show_1
@@ -308,6 +322,8 @@ test = testGroup "DynamicS" $
         , testCase "toList_2" toList_2
         , testCase "toVector_1" toVector_1
         , testCase "toVector_2" toVector_2
+        , testCase "toVector_9" toVector_9
+        , testCase "toVector_10" toVector_10
         , testCase "fromList_1" fromList_1
         , testCase "fromList_2" fromList_2
         , testCase "fromVector_1" fromVector_1
@@ -373,5 +389,7 @@ test = testGroup "DynamicS" $
         , testCase "foldrA_1" foldrA_1
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
+        , testCase "unit_1" unit_1
+        , testCase "wholeRuns_1" wholeRuns_1
         ]
   in  tests
