@@ -141,7 +141,7 @@ normalize = A . G.normalize . unA
 
 -- | Change the shape of an array.  Fails if the arrays have different number of elements.
 -- O(n) or O(1) time.
-reshape :: forall n' n a . (HasCallStack, KnownNat n, KnownNat n') =>
+reshape :: forall n' n a . (HasCallStack, KnownNat n') =>
            ShapeL -> Array n a -> Array n' a
 reshape s = A . G.reshape s . unA
 
@@ -204,7 +204,8 @@ zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 -- | Pad each dimension on the low and high side with the given value.
 -- Fails if the padding list is longer than the rank.
 -- O(n) time.
-pad :: (HasCallStack, KnownNat n) => [(Int, Int)] -> a -> Array n a -> Array n a
+pad :: forall n a . (HasCallStack) =>
+       [(Int, Int)] -> a -> Array n a -> Array n a
 pad ps v = A . G.pad ps v . unA
 
 -- | Do an arbitrary array transposition.
@@ -267,14 +268,13 @@ stride ws = A . G.stride ws . unA
 -- the resulting shape will be @[2, 4, 3, 2]@.
 -- Fails if d is not a dimension of the array or k is negative.
 rotate :: forall d p a.
-          (HasCallStack, KnownNat p, KnownNat d,
+          (HasCallStack, KnownNat d,
           -- Nonsense
           (d + (p + 1)) ~ ((p + d) + 1),
           (d + p) ~ (p + d),
           1 <= p + 1,
           KnownNat ((p + d) + 1),
-          KnownNat (p + 1),
-          KnownNat (1 + (p + 1))
+          KnownNat (p + 1)
           ) =>
           Int -> Array (p + d) a -> Array (p + d + 1) a
 rotate k = A . G.rotate @d @p k . unA
@@ -294,8 +294,7 @@ slice ss = A . G.slice ss . unA
 -- may be empty, and the function's results must all have one shape.
 -- O(n) time.
 rerank :: forall n i o a b .
-          (HasCallStack, KnownNat n, KnownNat o, KnownNat (n+o),
-           KnownNat (1+o)) =>
+          (HasCallStack, KnownNat n, KnownNat o, KnownNat (n+o)) =>
           (Array i a -> Array o b) -> Array (n+i) a -> Array (n+o) b
 rerank f = A . G.rerank (unA . f . A) . unA
 
@@ -306,8 +305,7 @@ rerank f = A . G.rerank (unA . f . A) . unA
 -- Fails if the arrays differ in those /n/ outermost dimensions.
 -- O(n) time.
 rerank2 :: forall n i o a b c .
-           (HasCallStack, KnownNat n, KnownNat o, KnownNat (n+o),
-            KnownNat (1+o)) =>
+           (HasCallStack, KnownNat n, KnownNat o, KnownNat (n+o)) =>
            (Array i a -> Array i b -> Array o c) -> Array (n+i) a -> Array (n+i) b -> Array (n+o) c
 rerank2 f ta tb = A $ G.rerank2 @n (\ a b -> unA $ f (A a) (A b)) (unA ta) (unA tb)
 

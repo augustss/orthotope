@@ -20,6 +20,8 @@ import Data.Array.Convert (convertE)
 import qualified Data.Array.Dynamic as D
 import Data.Array.Shape (withShape, withShapeP)
 import Data.Array.Shaped
+import qualified Data.Array.Internal as I
+import qualified Data.Array.Internal.ShapedG as SG
 import qualified Data.Vector as V
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
@@ -48,6 +50,13 @@ test = testGroup "Shaped" $
       index_3 = assertEqual "3" (fromList [4]) (a2 `index` 0 `index` 1)
       index_4 = assertThrowsIn "<0" "index" (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
+      -- ShapedG's show need not know how to show a vector.
+      constraints_3 = assertEqual "3" (show a1)
+                                      (showG (SG.fromList [1..6]
+                                                :: SG.Array [2,3] [] Int))
+        where showG :: (Show a, I.Vector v, I.VecElem v a, Shape sh) =>
+                       SG.Array sh v a -> String
+              showG a = show a
       toList_1 = assertEqual "1" [1,2,3,4,5,6] (toList a1)
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
       toVector_1 = assertEqual "1" (V.fromList [1,2,3,4,5,6]) (toVector a1)
@@ -239,6 +248,7 @@ test = testGroup "Shaped" $
       reduce_1 = assertEqual "1" (scalar 720) (reduce (*) 1 a1)
       reduce_2 = assertEqual "2" (fromList @'[2] [6,120]) (rerank @1 (reduce (*) 1) a1)
       reduce_3 = assertEqual "3" (fromList @'[3] [4,10,18]) (rerank @1 (reduce (*) 1) a2)
+      foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
 
       tests =
         [ testCase "show_1" show_1
@@ -256,6 +266,7 @@ test = testGroup "Shaped" $
         , testCase "index_3" index_3
         , testCase "index_4" index_4
         , testCase "index_5" index_5
+        , testCase "constraints_3" constraints_3
         , testCase "toList_1" toList_1
         , testCase "toList_2" toList_2
         , testCase "toVector_1" toVector_1
@@ -303,5 +314,6 @@ test = testGroup "Shaped" $
         , testCase "reduce_1" reduce_1
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3
+        , testCase "foldrA_1" foldrA_1
         ]
   in  tests

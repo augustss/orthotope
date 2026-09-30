@@ -108,8 +108,7 @@ rank = G.rank . unA
 -- | Index into an array.  Fails if the index is out of bounds.
 -- O(1) time.
 {-# INLINABLE index #-}
-index :: forall n a . (HasCallStack, Unbox a) =>
-         Array (1+n) a -> Int -> Array n a
+index :: forall n a . (HasCallStack) => Array (1+n) a -> Int -> Array n a
 index a = A . G.index (unA a)
 
 -- | Convert to a list with the elements in the linearization order.
@@ -152,8 +151,7 @@ normalize = A . G.normalize . unA
 -- | Change the shape of an array.  Fails if the arrays have different number of elements.
 -- O(n) or O(1) time.
 {-# INLINABLE reshape #-}
-reshape :: forall n' n a .
-           (HasCallStack, Unbox a, KnownNat n, KnownNat n') =>
+reshape :: forall n' n a . (HasCallStack, Unbox a, KnownNat n') =>
            ShapeL -> Array n a -> Array n' a
 reshape s = A . G.reshape s . unA
 
@@ -218,7 +216,7 @@ zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 -- Fails if the padding list is longer than the rank.
 -- O(n) time.
 {-# INLINABLE pad #-}
-pad :: forall n a . (HasCallStack, Unbox a, KnownNat n) =>
+pad :: forall n a . (HasCallStack, Unbox a) =>
        [(Int, Int)] -> a -> Array n a -> Array n a
 pad ps v = A . G.pad ps v . unA
 
@@ -261,7 +259,7 @@ ravel = A . G.ravel . G.mapA unA . R.unA
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.
 {-# INLINABLE unravel #-}
-unravel :: forall n a . (Unbox a) =>
+unravel :: forall n a .
            Array (1+n) a -> R.Array 1 (Array n a)
 unravel = R.A . G.mapA A . G.unravel . unA
 
@@ -298,14 +296,13 @@ stride ws = A . G.stride ws . unA
 -- Fails if d is not a dimension of the array or k is negative.
 {-# INLINABLE rotate #-}
 rotate :: forall d p a.
-          (HasCallStack, KnownNat p, KnownNat d, Unbox a,
+          (HasCallStack, KnownNat d, Unbox a,
           -- Nonsense
           (d + (p + 1)) ~ ((p + d) + 1),
           (d + p) ~ (p + d),
           1 <= p + 1,
           KnownNat ((p + d) + 1),
-          KnownNat (p + 1),
-          KnownNat (1 + (p + 1))
+          KnownNat (p + 1)
           ) =>
           Int -> Array (p + d) a -> Array (p + d + 1) a
 rotate k = A . G.rotate @d @p k . unA
@@ -327,8 +324,7 @@ slice ss = A . G.slice ss . unA
 -- O(n) time.
 {-# INLINABLE rerank #-}
 rerank :: forall n i o a b .
-          (HasCallStack, Unbox a, Unbox b, KnownNat n, KnownNat o,
-           KnownNat (n+o), KnownNat (1+o)) =>
+          (HasCallStack, Unbox b, KnownNat n, KnownNat o, KnownNat (n+o)) =>
           (Array i a -> Array o b) -> Array (n+i) a -> Array (n+o) b
 rerank f = A . G.rerank (unA . f . A) . unA
 
@@ -340,8 +336,7 @@ rerank f = A . G.rerank (unA . f . A) . unA
 -- O(n) time.
 {-# INLINABLE rerank2 #-}
 rerank2 :: forall n i o a b c .
-           (HasCallStack, Unbox a, Unbox b, Unbox c, KnownNat n, KnownNat o,
-            KnownNat (n+o), KnownNat (1+o)) =>
+           (HasCallStack, Unbox c, KnownNat n, KnownNat o, KnownNat (n+o)) =>
            (Array i a -> Array i b -> Array o c) -> Array (n+i) a -> Array (n+i) b -> Array (n+o) c
 rerank2 f ta tb = A $ G.rerank2 @n (\ a b -> unA $ f (A a) (A b)) (unA ta) (unA tb)
 
@@ -361,8 +356,7 @@ reduce f z = A . G.reduce f z . unA
 
 -- | Constrained version of 'foldr' for Arrays.
 {-# INLINABLE foldrA #-}
-foldrA :: forall n a b . (Unbox a, Unbox b) =>
-          (a -> b -> b) -> b -> Array n a -> b
+foldrA :: forall n a b . (Unbox a) => (a -> b -> b) -> b -> Array n a -> b
 foldrA f z = G.foldrA f z . unA
 
 -- | Constrained version of 'traverse' for Arrays.

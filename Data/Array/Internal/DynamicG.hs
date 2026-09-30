@@ -103,7 +103,7 @@ rank (A s _) = length s
 -- | Index into an array.  Fails if the array has rank 0 or if the index is out of bounds.
 -- O(1) time.
 {-# INLINE index #-}
-index :: (HasCallStack, Vector v) => Array v a -> Int -> Array v a
+index :: HasCallStack => Array v a -> Int -> Array v a
 index (A (s:ss) t) i | i < 0 || i >= s = error $ "index: out of bounds " ++ show (i, s)
                      | otherwise = A ss $ indexT t i
 index (A [] _) _ = error "index: scalar"
@@ -324,8 +324,7 @@ ravel aa | rank aa /= 1 = error "ravel: outermost array does not have rank 1"
 -- I.e., @ravel . unravel == id@.
 -- Fails if the array has rank 0.
 {-# INLINE unravel #-}
-unravel :: (HasCallStack, Vector v, Vector v', VecElem v a,
-            VecElem v' (Array v a)) =>
+unravel :: forall v v' a . (HasCallStack, Vector v', VecElem v' (Array v a)) =>
            Array v a -> Array v' (Array v a)
 unravel (A [] _) = error "unravel: rank 0 array"
 unravel a = rerank 1 scalar a
@@ -344,7 +343,7 @@ unravel a = rerank 1 scalar a
 -- If the window parameter @ws = [w1,...,wk]@ and @wa = window ws a@ then
 -- @wa `index` i1 ... `index` ik == slice [(i1,w1),...,(ik,wk)] a@.
 {-# INLINE window #-}
-window :: (HasCallStack, Vector v) => [Int] -> Array v a -> Array v a
+window :: HasCallStack => [Int] -> Array v a -> Array v a
 window aws (A ash (T ss o v))
   | length aws > length ash =
       error $ "window: rank mismatch " ++ show (aws, ash)
@@ -361,7 +360,7 @@ window aws (A ash (T ss o v))
 -- Fails if the stride list is longer than the rank.
 -- O(1) time.
 {-# INLINE stride #-}
-stride :: (HasCallStack, Vector v) => [Int] -> Array v a -> Array v a
+stride :: HasCallStack => [Int] -> Array v a -> Array v a
 stride ats (A ash (T ss o v)) = length rsh `seq`  -- check now
   A rsh (T (zipWith (*) (ats ++ repeat 1) ss) o v)
   where rsh = str ats ash
@@ -413,7 +412,7 @@ slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
 -- may be empty, and the function's results must all have one shape.
 -- O(n) time.
 {-# INLINE rerank #-}
-rerank :: (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' b) =>
+rerank :: forall v v' a b . (HasCallStack, Vector v', VecElem v' b) =>
           Int -> (Array v a -> Array v' b) -> Array v a -> Array v' b
 rerank n f (A sh t) | n < 0 || n > length sh = error "rerank: rank exceeded"
                     | otherwise =
@@ -440,7 +439,7 @@ ravelOuter name osh as
 -- Fails if the arrays differ in those /n/ outermost dimensions.
 -- O(n) time.
 {-# INLINE rerank2 #-}
-rerank2 :: (HasCallStack, Vector v, VecElem v a, VecElem v b, VecElem v c) =>
+rerank2 :: forall v a b c . (HasCallStack, Vector v, VecElem v c) =>
            Int -> (Array v a -> Array v b -> Array v c) -> Array v a -> Array v b -> Array v c
 rerank2 n f (A sha ta) (A shb tb) | n < 0 || n > length sha || n > length shb =
                                     error "rerank2: rank exceeded"

@@ -117,8 +117,7 @@ rank (A _ _) = valueOf @n
 -- | Index into an array.  Fails if the index is out of bounds.
 -- O(1) time.
 {-# INLINE index #-}
-index :: forall n v a . (Vector v, HasCallStack) =>
-         Array (1+n) v a -> Int -> Array n v a
+index :: forall n v a . HasCallStack => Array (1+n) v a -> Int -> Array n v a
 index (A (s:ss) t) i | i < 0 || i >= s = error $ "index: out of bounds " ++ show (i, s)
                      | otherwise = A ss $ indexT t i
 index (A [] _) _ = error "index: violated contract: rank 0"
@@ -173,7 +172,7 @@ normalize a = fromVector (shapeL a) $ toVector a
 -- O(n) or O(1) time.
 {-# INLINE reshape #-}
 reshape :: forall n' n v a .
-           (HasCallStack, Vector v, VecElem v a, KnownNat n, KnownNat n') =>
+           (HasCallStack, Vector v, VecElem v a, KnownNat n') =>
            ShapeL -> Array n v a -> Array n' v a
 reshape sh (A sh' t@(T ost oo v))
   | n /= n' = error $ "reshape: size mismatch " ++ show (sh, sh')
@@ -329,8 +328,7 @@ ravel aa =
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.
 {-# INLINE unravel #-}
-unravel :: forall n v v' a .
-           (Vector v, Vector v', VecElem v a, VecElem v' (Array n v a)) =>
+unravel :: forall n v v' a . (Vector v', VecElem v' (Array n v a)) =>
            Array (1+n) v a -> Array 1 v' (Array n v a)
 unravel = rerank @1 scalar
 
@@ -348,7 +346,7 @@ unravel = rerank @1 scalar
 -- If the window parameter @ws = [w1,...,wk]@ and @wa = window ws a@ then
 -- @wa `index` i1 ... `index` ik == slice [(i1,w1),...,(ik,wk)] a@.
 {-# INLINE window #-}
-window :: forall n' n v a . (HasCallStack, Vector v, KnownNat n, KnownNat n') =>
+window :: forall n' n v a . (HasCallStack, KnownNat n, KnownNat n') =>
           [Int] -> Array n v a -> Array n' v a
 window aws _ | valueOf @n' /= length aws + valueOf @n = error $ "window: rank mismatch " ++ show (valueOf @n' :: Int, length aws, valueOf @n :: Int)
 window aws (A ash (T ss o v))
@@ -367,8 +365,7 @@ window aws (A ash (T ss o v))
 -- Fails if the stride list is longer than the rank.
 -- O(1) time.
 {-# INLINE stride #-}
-stride :: forall n v a . (HasCallStack, Vector v) =>
-          [Int] -> Array n v a -> Array n v a
+stride :: forall n v a . HasCallStack => [Int] -> Array n v a -> Array n v a
 stride ats (A ash (T ss o v)) = length rsh `seq`  -- check now
   A rsh (T (zipWith (*) (ats ++ repeat 1) ss) o v)
   where rsh = str ats ash
@@ -382,15 +379,14 @@ stride ats (A ash (T ss o v)) = length rsh `seq`  -- check now
 -- Fails if d is not a dimension of the array or k is negative.
 {-# INLINABLE rotate #-}
 rotate :: forall d p v a.
-          (HasCallStack, KnownNat p, KnownNat d,
+          (HasCallStack, KnownNat d,
           Vector v, VecElem v a,
           -- Nonsense
           (d + (p + 1)) ~ ((p + d) + 1),
           (d + p) ~ (p + d),
           1 <= p + 1,
           KnownNat ((p + d) + 1),
-          KnownNat (p + 1),
-          KnownNat (1 + (p + 1))
+          KnownNat (p + 1)
           ) =>
           Int -> Array (p + d) v a -> Array (p + d + 1) v a
 rotate k a
@@ -433,8 +429,8 @@ slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
 -- O(n) time.
 {-# INLINE rerank #-}
 rerank :: forall n i o v v' a b .
-          (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' b
-          , KnownNat n, KnownNat o, KnownNat (n+o), KnownNat (1+o)) =>
+          (HasCallStack, Vector v', VecElem v' b
+          , KnownNat n, KnownNat o, KnownNat (n+o)) =>
           (Array i v a -> Array o v' b) -> Array (n+i) v a -> Array (n+o) v' b
 rerank f (A sh t) =
   ravelOuter "rerank" osh $
@@ -462,8 +458,8 @@ ravelOuter name osh as
 -- O(n) time.
 {-# INLINE rerank2 #-}
 rerank2 :: forall n i o v a b c .
-           (HasCallStack, Vector v, VecElem v a, VecElem v b, VecElem v c,
-            KnownNat n, KnownNat o, KnownNat (n+o), KnownNat (1+o)) =>
+           (HasCallStack, Vector v, VecElem v c,
+            KnownNat n, KnownNat o, KnownNat (n+o)) =>
            (Array i v a -> Array i v b -> Array o v c) -> Array (n+i) v a -> Array (n+i) v b -> Array (n+o) v c
 rerank2 f (A sha ta) (A shb tb) | take n sha /= take n shb = error "rerank2: shape mismatch"
                                 | otherwise =

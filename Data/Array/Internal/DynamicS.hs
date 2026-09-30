@@ -152,7 +152,7 @@ rank = G.rank . unA
 
 -- | Index into an array.  Fails if the array has rank 0 or if the index is out of bounds.
 -- O(1) time.
-index :: (HasCallStack, Unbox a) => Array a -> Int -> Array a
+index :: (HasCallStack) => Array a -> Int -> Array a
 index a = A . G.index (unA a)
 
 -- | Convert to a list with the elements in the linearization order.
@@ -297,7 +297,7 @@ ravel = A . G.ravel . G.mapA unA . D.unA
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.
 -- Fails if the array has rank 0.
-unravel :: (HasCallStack, Unbox a) => Array a -> D.Array (Array a)
+unravel :: (HasCallStack) => Array a -> D.Array (Array a)
 unravel = D.A . G.mapA A . G.unravel . unA
 
 -- | Make a window of the outermost dimensions.
@@ -340,7 +340,8 @@ slice ss = A . G.slice ss . unA
 -- The /n/ must be from 0 to the rank of the array, none of those /n/ dimensions
 -- may be empty, and the function's results must all have one shape.
 -- O(n) time.
-rerank :: (HasCallStack, Unbox a, Unbox b) => Int -> (Array a -> Array b) -> Array a -> Array b
+rerank :: forall a b . (HasCallStack, Unbox b)
+       => Int -> (Array a -> Array b) -> Array a -> Array b
 rerank n f = A . G.rerank n (unA . f . A) . unA
 
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
@@ -349,7 +350,7 @@ rerank n f = A . G.rerank n (unA . f . A) . unA
 -- dimensions may be empty, and the function's results must all have one shape.
 -- Fails if the arrays differ in those /n/ outermost dimensions.
 -- O(n) time.
-rerank2 :: (HasCallStack, Unbox a, Unbox b, Unbox c) =>
+rerank2 :: forall a b c . (HasCallStack, Unbox c) =>
            Int -> (Array a -> Array b -> Array c) -> Array a -> Array b -> Array c
 rerank2 n f ta tb = A $ G.rerank2 n (\ a b -> unA $ f (A a) (A b)) (unA ta) (unA tb)
 

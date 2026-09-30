@@ -13,10 +13,10 @@
 -- limitations under the License.
 
 -- The type arguments of the operations whose order of type variables changed
--- since 0.1.8.0, applied in the order issue 11
--- (https://github.com/augustss/orthotope/issues/11) asks for, the shape or rank
--- before the element type, so that this module compiles only while that order
--- holds.
+-- since 0.1.8.0, and of some whose constraints did, applied in the order issue
+-- 11 (https://github.com/augustss/orthotope/issues/11) asks for, the shape or
+-- rank before the element type, so that this module compiles only while that
+-- order holds.
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
 module TypeAppTest(test) where
@@ -57,6 +57,9 @@ test = testGroup "TypeApp"
                       (RG.fromList [3, 2] [1 .. 6] :: RG.Array 2 V.Vector Int)
                       1))
   , testCase "reshape" $ do
+      assertEqual "R" [3, 1, 2]
+        (R.shapeL (R.reshape @3 @2 @Int [3, 1, 2]
+                     (R.fromList [3, 2] [1 .. 6] :: R.Array 2 Int)))
       assertEqual "RS" [3, 1, 2]
         (RS.shapeL (RS.reshape @3 @2 @Int [3, 1, 2]
                       (RS.fromList [3, 2] [1 .. 6] :: RS.Array 2 Int)))
@@ -80,6 +83,8 @@ test = testGroup "TypeApp"
         (RG.shapeL (RG.window @3 @2 @V.Vector @Int [2]
                       (RG.fromList [3, 2] [1 .. 6] :: RG.Array 2 V.Vector Int)))
   , testCase "pad" $ do
+      assertEqual "R" [0, 1, 2, 0]
+        (R.toList (R.pad @1 @Int [(1, 1)] 0 (R.fromList [2] [1, 2])))
       assertEqual "RS" [0, 1, 2, 0]
         (RS.toList (RS.pad @1 @Int [(1, 1)] 0 (RS.fromList [2] [1, 2])))
       assertEqual "RU" [0, 1, 2, 0]
@@ -347,6 +352,8 @@ test = testGroup "TypeApp"
   , testCase "foldrA" $ do
       assertEqual "R" [1 .. 6]
         (R.foldrA @2 @Int @[Int] (:) [] (R.fromList [3, 2] [1 .. 6]))
+      assertEqual "RS" [1 .. 6]
+        (RS.foldrA @2 @Int @[Int] (:) [] (RS.fromList [3, 2] [1 .. 6]))
       assertEqual "RU" [1 .. 6]
         (RU.foldrA @2 @Int @[Int] (:) [] (RU.fromList [3, 2] [1 .. 6]))
       assertEqual "RG" [1 .. 6]
