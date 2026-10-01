@@ -21,6 +21,7 @@
 module Data.Array.Convert(Convert(..)) where
 import Data.Proxy
 import qualified Data.Vector as V
+import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Unboxed as VU
 import qualified Data.Vector.Storable as VS
 import GHC.TypeLits(KnownNat)
@@ -39,6 +40,13 @@ import qualified Data.Array.Internal.ShapedG as SG
 import qualified Data.Array.Internal.ShapedS as SS
 import qualified Data.Array.Internal.ShapedU as SU
 import Data.Array.Internal.Shape(Shape(..))
+
+-- A view converted between the vector package's boxings.
+{-# INLINE boxingT #-}
+boxingT :: (VG.Vector v a, VG.Vector w a, I.Vector v, I.VecElem v a,
+            I.Vector w, I.VecElem w a)
+        => [Int] -> I.T v a -> I.T w a
+boxingT sh = I.convertT sh V.convert (\ sh' t -> V.convert (I.toVectorT sh' t))
 
 class Convert a b where
   -- | Convert between two array types.
@@ -61,22 +69,34 @@ class Convert a b where
 -- Convert (X a) (Y a)" instead, they'd not be selected until the element types
 -- of both arrays are determined to be the same by other means, which would
 -- lead to unnecessary ambiguity errors.
+--
+-- The conversions between boxings are INLINE, or INLINABLE in Shaped, so that
+-- a client specialises them at its element type: their worker, with
+-- 'I.convertT' inlined into it, is too big for an unfolding of its own.
+-- Without the pragmas they were called with the element's dictionary,
+-- and converting a dense array of 60000 Doubles, at -O1 on GHC HEAD
+-- 10.1.20261120 (2026-12-12), ran 2 to 18 times the instructions
+-- and allocated 1.5 to 12 times as much.
 
 -----
 
 instance (a ~ b, DU.Unbox a) => Convert (D.Array a) (DU.Array b) where
-  convert (D.A (DG.A sh (I.T s o v))) = DU.A (DG.A sh (I.T s o (V.convert v)))
+  {-# INLINE convert #-}
+  convert (D.A (DG.A sh t)) = DU.A (DG.A sh (boxingT sh t))
 
 instance (a ~ b, DU.Unbox a) => Convert (DU.Array a) (D.Array b) where
-  convert (DU.A (DG.A sh (I.T s o v))) = D.A (DG.A sh (I.T s o (V.convert v)))
+  {-# INLINE convert #-}
+  convert (DU.A (DG.A sh t)) = D.A (DG.A sh (boxingT sh t))
 
 -----
 
 instance (a ~ b, DS.Unbox a) => Convert (D.Array a) (DS.Array b) where
-  convert (D.A (DG.A sh (I.T s o v))) = DS.A (DG.A sh (I.T s o (V.convert v)))
+  {-# INLINE convert #-}
+  convert (D.A (DG.A sh t)) = DS.A (DG.A sh (boxingT sh t))
 
 instance (a ~ b, DS.Unbox a) => Convert (DS.Array a) (D.Array b) where
-  convert (DS.A (DG.A sh (I.T s o v))) = D.A (DG.A sh (I.T s o (V.convert v)))
+  {-# INLINE convert #-}
+  convert (DS.A (DG.A sh t)) = D.A (DG.A sh (boxingT sh t))
 
 -----
 
@@ -84,34 +104,46 @@ instance (a ~ b, DS.Unbox a) => Convert (DS.Array a) (D.Array b) where
 -- before the ranks are known to be equal, then constrain them to be equal.
 
 instance (a ~ b, n ~ m, RU.Unbox a) => Convert (R.Array n a) (RU.Array m b) where
-  convert (R.A (RG.A sh (I.T s o v))) = RU.A (RG.A sh (I.T s o (V.convert v)))
+  {-# INLINE convert #-}
+  convert (R.A (RG.A sh t)) = RU.A (RG.A sh (boxingT sh t))
 
 instance (a ~ b, n ~ m, RU.Unbox a) => Convert (RU.Array n a) (R.Array m b) where
-  convert (RU.A (RG.A sh (I.T s o v))) = R.A (RG.A sh (I.T s o (V.convert v)))
+  {-# INLINE convert #-}
+  convert (RU.A (RG.A sh t)) = R.A (RG.A sh (boxingT sh t))
 
 -----
 
 instance (a ~ b, n ~ m, RS.Unbox a) => Convert (R.Array n a) (RS.Array m b) where
-  convert (R.A (RG.A sh (I.T s o v))) = RS.A (RG.A sh (I.T s o (V.convert v)))
+  {-# INLINE convert #-}
+  convert (R.A (RG.A sh t)) = RS.A (RG.A sh (boxingT sh t))
 
 instance (a ~ b, n ~ m, RS.Unbox a) => Convert (RS.Array n a) (R.Array m b) where
-  convert (RS.A (RG.A sh (I.T s o v))) = R.A (RG.A sh (I.T s o (V.convert v)))
+  {-# INLINE convert #-}
+  convert (RS.A (RG.A sh t)) = R.A (RG.A sh (boxingT sh t))
 
 -----
 
-instance (a ~ b, n ~ m, SU.Unbox a) => Convert (S.Array n a) (SU.Array m b) where
-  convert (S.A (SG.A (I.T s o v))) = SU.A (SG.A (I.T s o (V.convert v)))
+instance (a ~ b, n ~ m, SU.Unbox a, S.Shape n)
+         => Convert (S.Array n a) (SU.Array m b) where
+  {-# INLINABLE convert #-}
+  convert (S.A g@(SG.A t)) = SU.A (SG.A (boxingT (SG.shapeL g) t))
 
-instance (a ~ b, n ~ m, SU.Unbox a) => Convert (SU.Array n a) (S.Array m b) where
-  convert (SU.A (SG.A (I.T s o v))) = S.A (SG.A (I.T s o (V.convert v)))
+instance (a ~ b, n ~ m, SU.Unbox a, S.Shape n)
+         => Convert (SU.Array n a) (S.Array m b) where
+  {-# INLINABLE convert #-}
+  convert (SU.A g@(SG.A t)) = S.A (SG.A (boxingT (SG.shapeL g) t))
 
 -----
 
-instance (a ~ b, n ~ m, SS.Unbox a) => Convert (S.Array n a) (SS.Array m b) where
-  convert (S.A (SG.A (I.T s o v))) = SS.A (SG.A (I.T s o (V.convert v)))
+instance (a ~ b, n ~ m, SS.Unbox a, S.Shape n)
+         => Convert (S.Array n a) (SS.Array m b) where
+  {-# INLINABLE convert #-}
+  convert (S.A g@(SG.A t)) = SS.A (SG.A (boxingT (SG.shapeL g) t))
 
-instance (a ~ b, n ~ m, SS.Unbox a) => Convert (SS.Array n a) (S.Array m b) where
-  convert (SS.A (SG.A (I.T s o v))) = S.A (SG.A (I.T s o (V.convert v)))
+instance (a ~ b, n ~ m, SS.Unbox a, S.Shape n)
+         => Convert (SS.Array n a) (S.Array m b) where
+  {-# INLINABLE convert #-}
+  convert (SS.A g@(SG.A t)) = S.A (SG.A (boxingT (SG.shapeL g) t))
 
 -----
 

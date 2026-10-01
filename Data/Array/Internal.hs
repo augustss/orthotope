@@ -156,7 +156,24 @@ data T v a = T
     }
     deriving (Show, Generic, Data)
 
+-- TODO: rnf forces the whole vector, elements outside the view included,
+-- and so do the generic arrays' instances, whose contexts lack the
+-- Vector v and VecElem v a that 'rnfViewT' needs, and the Shaped one's
+-- also the Shape sh its shape needs.  The boxed arrays' force only the
+-- view, by 'rnfViewT'.
 instance NFData (v a) => NFData (T v a)
+
+-- The strides of the view and its elements, of the shape given, reduced
+-- to normal form, and no element outside it: the part of the vector it reads
+-- where it reads every element of one part, and otherwise its elements without
+-- its broadcast dimensions, which repeat what the rest holds.
+{-# INLINE rnfViewT #-}
+rnfViewT :: (Vector v, VecElem v a, NFData (v a)) => ShapeL -> T v a -> ()
+rnfViewT sh t@(T ss _ v) = rnf ss `seq` case readRangeT sh t of
+  Range lo n -> rnf (vSlice lo n v)
+  NoRange | 0 `elem` sh -> ()
+          | otherwise -> let (_, rsh, r) = dropBroadcastT sh t
+                         in  rnf (toVectorListT rsh r)
 
 -- | The shape of an array is a list of its dimensions.
 type ShapeL = [Int]
@@ -452,10 +469,22 @@ stretchT bs (T ss o v) = T (zipWith (\ b s -> if b then 0 else s) bs ss) o v
 -- axis has in the new vector; otherwise build the view whole, as now.
 {-# INLINE mapT #-}
 mapT :: (Vector v, VecElem v a, VecElem v b) => ShapeL -> (a -> b) -> T v a -> T v b
-mapT sh f t@(T ss o v) | Range lo n <- readRangeT sh t =
-  T ss (o - lo) (vMap f (vSlice lo n v))
-mapT sh _ _ | 0 `elem` sh = emptyT sh
-mapT sh f t = broadcastT bs $ fromVectorT rsh $ vMap f $ toVectorT rsh r
+mapT sh f t = convertT sh (vMap f) (\ rsh r -> vMap f (toVectorT rsh r)) t
+
+-- Convert the vector of an array by the first function given, which takes only
+-- the part of the vector the view reads, or, where no range serves the view, by
+-- the second, which takes the view without its broadcast dimensions: 'mapT' is
+-- this at 'vMap' and at 'vMap' after 'toVectorT', and the conversions between
+-- the boxings of the vector package take it too.  The future TODO at 'mapT'
+-- holds of every use: a view that skips elements and reads others more than
+-- once is built whole here.
+{-# INLINE convertT #-}
+convertT :: (Vector v, VecElem v a, Vector w, VecElem w b)
+         => ShapeL -> (v a -> w b) -> (ShapeL -> T v a -> w b) -> T v a -> T w b
+convertT sh g _ t@(T ss o v) | Range lo n <- readRangeT sh t =
+  T ss (o - lo) (g (vSlice lo n v))
+convertT sh _ _ _ | 0 `elem` sh = emptyT sh
+convertT sh _ gs t = broadcastT bs $ fromVectorT rsh $ gs rsh r
   where (bs, rsh, r) = dropBroadcastT sh t
 
 -- The view broadcast along the dimensions flagged True, at stride 0, each other

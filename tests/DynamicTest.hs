@@ -14,20 +14,29 @@
 
 module DynamicTest(test) where
 
+import Control.DeepSeq (rnf)
+import Data.Array.Convert (convert)
 import Data.Array.Dynamic
+import qualified Data.Array.DynamicG as G
+import qualified Data.Array.DynamicS as DS
+import qualified Data.Array.DynamicU as DU
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as DI
 import qualified Data.Array.Internal.DynamicG as DG
 import Data.List (nub, sort)
 import qualified Data.Vector as V
+import qualified Data.Vector.Storable as VS
+import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck
-  (Arbitrary (..), Property, choose, forAll, shrinkList, (.&&.), (===))
+  ( Arbitrary (..), Property, choose, elements, forAll, property, shrinkList
+  , (.&&.), (===) )
 import Views
-  (View (..), assertThrowsIn, genRawView, genShape, mkView, testPropertyN)
+  ( View (..), assertThrowsIn, assertThrowsWith, failsWith, genRawView, genShape
+  , mkView, testPropertyN, valuesG )
 
 test :: Test
 test = testGroup "Dynamic" $
@@ -332,6 +341,18 @@ test = testGroup "Dynamic" $
       rev_2 = assertEqual "2" (fromList [2,3] [6,5,4,3,2,1])
                               (rev [0,1] a1)
       rev_3 = assertThrowsIn "3" "rev" (rev [2] a1)
+      -- rnf forces every stride, that of a dimension of extent 1 included,
+      -- which no read of the view takes, at rank 4, at rank 3, where
+      -- readRangeT takes another path, and of an empty view.
+      rnf_1 = assertThrowsWith "1" "stride"
+                (DI.A (DG.A [2,1,2,2] (I.T [4, error "stride", 2, 1] 0
+                                           (V.fromList [1 .. 8 :: Int]))))
+      rnf_2 = assertThrowsWith "2" "stride"
+                (DI.A (DG.A [2,1,2] (I.T [2, error "stride", 1] 0
+                                         (V.fromList [1 .. 4 :: Int]))))
+      rnf_3 = assertThrowsWith "3" "stride"
+                (DI.A (DG.A [0,1,2,2] (I.T [4, error "stride", 2, 1] 0
+                                           (V.fromList [1 .. 8 :: Int]))))
       reduce_1 = assertEqual "1" (scalar 720) (reduce (*) 1 a1)
       reduce_2 = assertEqual "2" (fromList [2] [6,120]) (rerank 1 (reduce (*) 1) a1)
       reduce_3 = assertEqual "3" (fromList [3] [4,10,18]) (rerank 1 (reduce (*) 1) a2)
@@ -441,6 +462,8 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_readRangeT" prop_readRangeT
         , testPropertyN "prop_eq" prop_eq
         , testPropertyN "prop_mapA" prop_mapA
+        , testPropertyN "prop_rnf" prop_rnf
+        , testPropertyN "prop_convert" prop_convert
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
         , testCase "slice_3" slice_3
@@ -458,6 +481,9 @@ test = testGroup "Dynamic" $
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
         , testCase "rev_3" rev_3
+        , testCase "rnf_1" rnf_1
+        , testCase "rnf_2" rnf_2
+        , testCase "rnf_3" rnf_3
         , testCase "reduce_1" reduce_1
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3
@@ -473,7 +499,7 @@ test = testGroup "Dynamic" $
 
 -- The vector of the array.
 valuesOf :: Array a -> V.Vector a
-valuesOf (DI.A (DG.A _ t)) = I.values t
+valuesOf (DI.A x) = valuesG x
 
 -- The length of the vector of the array.
 vlen :: Array a -> Int
@@ -561,3 +587,31 @@ prop_mapA v =
       .&&. forced y
       .&&. forced (zipWithA (+) x y)
       .&&. forced (zipWith3A (\ a b c -> a + b + c) x y x)
+
+-- rnf forces every element of the view and no element outside it.
+prop_rnf :: View -> Property
+prop_rnf v@(View sh _) =
+  let n = product sh
+      is = viewIndices v
+  in  rnf (mkViewOnly v) === ()
+      .&&. (if null is then property True
+            else forAll (elements is) $ \ i ->
+                 failsWith "inside the view"
+                   (rnf (mkView v [ if j == i then error "inside the view"
+                                    else j
+                                  | j <- [0 .. n - 1] ])))
+
+-- Converting to the other boxings and back gives the view's elements,
+-- forcing no element outside the view, and the vector converted is no
+-- longer than the view.
+prop_convert :: View -> Property
+prop_convert v =
+  let x = mkViewOnly v
+      l = toList x
+      u = convert x :: DU.Array Int
+      s = convert x :: DS.Array Int
+  in  DU.toList u === l .&&. DS.toList s === l
+      .&&. toList (convert u :: Array Int) === l
+      .&&. toList (convert s :: Array Int) === l
+      .&&. VU.length (valuesG (convert u :: G.Array VU.Vector Int)) <= length l
+      .&&. VS.length (valuesG (convert s :: G.Array VS.Vector Int)) <= length l
