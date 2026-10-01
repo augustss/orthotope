@@ -1,5 +1,5 @@
 name:                orthotope
-version:             0.1.8.0
+version:             0.2.0.0
 synopsis:            Multidimensional arrays inspired by APL
 license:             Apache
 license-file:        LICENSE
@@ -29,6 +29,10 @@ library
   hs-source-dirs:      .
   ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial -Widentities -Wmissing-export-lists -Wpartial-fields -Wunused-packages -Wredundant-bang-patterns -Wredundant-strictness-flags
 -- -Wredundant-constraints -Wterm-variable-capture -Wmissed-specialisations
+-- -Wredundant-constraints also reports constraints that stay: the contexts of
+-- Shape.hs's classes without methods, those, such as Size sh ~ Size sh',
+-- that check or fix a signature's types or limit a stub instance, and
+-- compareT's Ord a, the counterpart of equalT's Eq a.
 --  if impl(ghc >= 9.8)
 --      ghc-options: -Wmissing-role-annotations
   exposed-modules:     Data.Array.Convert
