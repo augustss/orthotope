@@ -362,12 +362,13 @@ ravel aa | rank aa /= 1 = error "ravel: outermost array does not have rank 1"
             sh' = length as : sh
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
--- I.e., @ravel . unravel == id@.
+-- I.e., @ravel . unravel == id@ where the outermost dimension is not empty.
 -- Fails if the array has rank 0.
 {-# INLINE unravel #-}
 unravel :: forall v v' a . (HasCallStack, Vector v', VecElem v' (Array v a)) =>
            Array v a -> Array v' (Array v a)
 unravel (A [] _) = error "unravel: rank 0 array"
+unravel (A (0 : _) _) = A [0] $ emptyT [0]  -- no subarrays
 unravel a = rerank 1 scalar a
 
 -- | Make a window of the outermost dimensions.
@@ -492,7 +493,7 @@ rerank n f (A sh t) | n < 0 || n > length sh = error "rerank: rank exceeded"
 -- The errors name the operation given first, which calls it.
 ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
               String -> ShapeL -> [Array v a] -> Array v a
-ravelOuter name _ [] = error $ name ++ ": empty list"
+ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
 ravelOuter name osh as
   | not $ allSame shs =
       error $ name ++ ": non-conforming inner dimensions: " ++ show shs

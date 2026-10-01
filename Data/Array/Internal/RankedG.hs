@@ -367,7 +367,7 @@ ravel aa =
             sh' = length as : sh
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
--- I.e., @ravel . unravel == id@.
+-- I.e., @ravel . unravel == id@ where the outermost dimension is not empty.
 {-# INLINE unravel #-}
 unravel :: forall n v v' a . (Vector v', VecElem v' (Array n v a)) =>
            Array (1+n) v a -> Array 1 v' (Array n v a)
@@ -483,10 +483,13 @@ slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
         slc _ _ _ =
           error "slice: violated contract: not one stride per dimension"
 
+-- Over an empty outer dimension f is never applied, so the inner shape
+-- is known only for scalars.
 -- | Apply a function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
 -- The /n/ must not exceed the rank of the array, none of those /n/ dimensions
--- may be empty, and the function's results must all have one shape.
+-- may be empty unless the function returns scalars, and the function's results
+-- must all have one shape.
 -- O(n) time.
 -- Over one outer index, the result is a view of the function's result,
 -- sharing its vector; 'force' copies it out.
@@ -496,6 +499,8 @@ rerank :: forall n i o v v' a b .
           , KnownNat n, KnownNat o, KnownNat (n+o)) =>
           (Array i v a -> Array o v' b) -> Array (n+i) v a -> Array (n+o) v' b
 rerank f (A sh t)
+  | valueOf @o == (0 :: Int), 0 `elem` osh =
+    A osh $ emptyT osh
   | all (== 1) osh, [s] <- subArraysT osh t =
     case f (A ish s) of  -- one subarray: a view of f's result
       A rsh rt -> A (osh ++ rsh) (insertUnitsT 0 (length osh) rt)
@@ -509,7 +514,7 @@ rerank f (A sh t)
 {-# INLINABLE ravelOuter #-}
 ravelOuter :: (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
               String -> ShapeL -> [Array n v a] -> Array m v a
-ravelOuter name _ [] = error $ name ++ ": empty list"
+ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
 ravelOuter name osh as
   | not $ allSame shs =
       error $ name ++ ": non-conforming inner dimensions: " ++ show shs
@@ -517,10 +522,13 @@ ravelOuter name osh as
   where shs@(sh:_) = map shapeL as
         sh' = osh ++ sh
 
+-- Over an empty outer dimension f is never applied, so the inner shape
+-- is known only for scalars.
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
 -- The /n/ must not exceed the rank of each array, none of those /n/ dimensions
--- may be empty, and the function's results must all have one shape.
+-- may be empty unless the function returns scalars, and the function's results
+-- must all have one shape.
 -- Fails if the arrays differ in those /n/ outermost dimensions.
 -- O(n) time.
 -- Over one outer index, the result is a view of the function's result,
@@ -531,6 +539,8 @@ rerank2 :: forall n i o v a b c .
             KnownNat n, KnownNat o, KnownNat (n+o)) =>
            (Array i v a -> Array i v b -> Array o v c) -> Array (n+i) v a -> Array (n+i) v b -> Array (n+o) v c
 rerank2 f (A sha ta) (A shb tb) | take n sha /= take n shb = error "rerank2: shape mismatch"
+                                | valueOf @o == (0 :: Int), 0 `elem` osh =
+                                  A osh $ emptyT osh
                                 | all (== 1) osh, [sa] <- subArraysT osh ta,
                                   [sb] <- subArraysT osh tb =
                                   -- one subarray each: a view of f's result

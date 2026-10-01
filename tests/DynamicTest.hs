@@ -271,6 +271,9 @@ test = testGroup "Dynamic" $
                                (ravel $ fromList [2] [a1, concatOuter [a1,a1]])
       unravel_1 = assertEqual "1" [a1,a1,a1]
                                   (toList $ unravel $ ravel $ fromList [3] [a1,a1,a1])
+      -- Of an empty outer dimension, an empty array of arrays.
+      unravel_2 = assertEqual "2" [0]
+                    (shapeL (unravel (fromList [0,3] [] :: Array Int)))
       unravel_3 = assertThrowsIn "3" "unravel"
                                  (unravel (scalar (1 :: Int))
                                     :: Array (Array Int))
@@ -544,6 +547,7 @@ test = testGroup "Dynamic" $
         , testCase "ravel_1" ravel_1
         , testCase "ravel_2" ravel_2
         , testCase "unravel_1" unravel_1
+        , testCase "unravel_2" unravel_2
         , testCase "unravel_3" unravel_3
         , testCase "window_1" window_1
         , testCase "window_2" window_2

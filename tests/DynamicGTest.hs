@@ -488,7 +488,8 @@ prop_show v = forAllView v $ \ (x :: Array v a) -> read (show x) === x
 -- rerank2 to each pair of them, of the array with itself and with three times
 -- it laid out in the reverse order of its dimensions, unravel lists the
 -- subarrays below the first dimension and ravel puts them back.  Where one
--- of those dimensions is empty, all three fail.
+-- of those dimensions is empty, unravel gives an empty array, and rerank and
+-- rerank2 fail, having no result of the function to take a shape from.
 prop_rerank :: forall v a . (I.Vector v, I.VecElem v a, Elem a, Eq (v a)) =>
                View -> Property
 prop_rerank v =
@@ -497,7 +498,7 @@ prop_rerank v =
       u = unravel x :: Array V.Vector (Array v a)
       unravelled = case xsh of
         [] -> property True
-        0 : _ -> failsWith "rerank: empty list" u
+        0 : _ -> shapeL u === [0]
         s : _ -> map (\ a -> toList a) (toList u)
                  === [ toList (index x i) | i <- [0 .. s - 1] ]
                  .&&. ravel u === x
@@ -509,8 +510,8 @@ prop_rerank v =
           l = toList x
           l2 = map (* 2) l
       in  if product osh == 0
-          then failsWith "rerank: empty list" rr
-               .&&. failsWith "rerank2: empty list"
+          then failsWith ("rerank: empty outer dimension " ++ show osh) rr
+               .&&. failsWith ("rerank2: empty outer dimension " ++ show osh)
                               (rerank2 n (\ a b -> zipWithA (+) a b) x x)
           else shapeL rr === osh ++ [product ish] .&&. toList rr === l2
                .&&. toList (rerank2 n (\ a b -> zipWithA (+) a b) x x) === l2

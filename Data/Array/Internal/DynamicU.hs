@@ -318,7 +318,7 @@ ravel :: (HasCallStack, Unbox a) => D.Array (Array a) -> Array a
 ravel = A . G.ravel . G.mapA unA . D.unA
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
--- I.e., @ravel . unravel == id@.
+-- I.e., @ravel . unravel == id@ where the outermost dimension is not empty.
 -- Fails if the array has rank 0.
 unravel :: (HasCallStack) => Array a -> D.Array (Array a)
 unravel = D.A . G.mapA A . G.unravel . unA
