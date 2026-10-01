@@ -567,7 +567,12 @@ broadcastT bc (T ats o v) = T (go bc ats) o v
         go (False : _) [] =
           error $
             "broadcastT: violated contract: fewer strides than dimensions "
-              ++ "not broadcast " ++ show (bc, ats)
+            ++ "not broadcast " ++ show (bc, ats)
+
+-- | Whether each element of the list is less than the next.
+strictlyAscending :: [Int] -> Bool
+strictlyAscending (x : xs@(y : _)) = x < y && strictlyAscending xs
+strictlyAscending _ = True
 
 -- Zip two arrays with a function.
 {-# INLINE zipWithT #-}
@@ -899,10 +904,6 @@ permute is xs = go is
         ix (y : _) 0 = y
         ix (_ : ys) k = ix ys (k - 1)
         ix [] _ = error "permute: violated contract: index out of range"
-
--- | Like 'dropWhile' but at the end of the list.
-revDropWhile :: (a -> Bool) -> [a] -> [a]
-revDropWhile p = reverse . dropWhile p . reverse
 
 {-# INLINABLE allSame #-}
 allSame :: (Eq a) => [a] -> Bool

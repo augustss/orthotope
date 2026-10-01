@@ -629,21 +629,26 @@ allA p (A sh t) = allT sh p t
 -- and just replicate the data along all other dimensions.
 -- The list of dimension indices must have the same rank as the argument array
 -- and it must be strictly ascending.
--- Fails if an index is not a dimension of the result.
+-- Fails if an index is not a dimension of the result or the argument's
+-- dimensions differ from the result's at those indices.
 {-# INLINABLE broadcast #-}
 broadcast :: forall r' r v a .
-             (HasCallStack, Vector v, VecElem v a, KnownNat r, KnownNat r') =>
+             (HasCallStack, KnownNat r') =>
              [Int] -> ShapeL -> Array r v a -> Array r' v a
-broadcast ds sh a | length ds /= valueOf @r = error "broadcast: wrong number of broadcasts"
-                  | any (\ d -> d < 0 || d >= r) ds = error "broadcast: bad dimension"
-                  | not (ascending ds) = error "broadcast: unordered dimensions"
-                  | badShape sh = error $ "broadcast: bad shape " ++ show sh
-                  | length sh /= r = error "broadcast: wrong rank"
-                  | otherwise = stretch sh $ reshape rsh a
+broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
+                              error "broadcast: bad dimension"
+                          | not (strictlyAscending ds) =
+                              error "broadcast: unordered dimensions"
+                          | badShape sh =
+                              error $ "broadcast: bad shape " ++ show sh
+                          | length sh /= r = error "broadcast: wrong rank"
+                          | permute ds sh /= ash =
+                              error $ "broadcast: shape mismatch "
+                                      ++ show (ash, ds, sh)
+                          | otherwise =
+                              A sh $ broadcastT [ i `notElem` ds
+                                                | i <- [0 .. r - 1] ] t
   where r = valueOf @r'
-        rsh = [ if i `elem` ds then s else 1 | (i, s) <- zip [0..] sh ]
-        ascending (x:y:ys) = x < y && ascending (y:ys)
-        ascending _ = True
 
 -- | Generate an array with a function that computes the value for each index.
 {-# INLINE generate #-}

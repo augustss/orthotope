@@ -29,7 +29,7 @@ import Data.Array.Dynamic
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as DI
 import qualified Data.Array.Internal.DynamicG as DG
-import Data.List (sort)
+import Data.List (nub, sort)
 import qualified Data.Primitive.Array as P
 import Data.Primitive.ByteArray (ByteArray (..), sizeofByteArray)
 import qualified Data.Vector as V
@@ -154,7 +154,7 @@ opShape _ (Raw sh' _ _ _ _) = sh'
 opSource :: [Int] -> Op -> [Int] -> [Int]
 opSource _ (Transpose is) js =
   [ js !! i | d <- [0 .. length is - 1], (i, d') <- zip [0 ..] is, d' == d ]
-    ++ drop (length is) js
+  ++ drop (length is) js
 opSource sh (Rev rs) js =
   [ if d `elem` rs then s - 1 - j else j | (d, s, j) <- zip3 [0 ..] sh js ]
 opSource _ (Slice sl) js = zipWith (+) (map fst sl) js ++ drop (length sl) js
@@ -243,7 +243,14 @@ genBadOp sh = oneof $
                      <*> pure sh'
          | r > 1 ] ++
          [ do j <- choose (0, r' - 1); return (Broadcast ds (setAt j (-1) sh'))
-         | r' > 0 ]
+         | r' > 0 ] ++
+         [ do j <- choose (0, r - 1)
+              s' <- elements (filter (/= sh !! j) [0 .. 5])
+              return (Broadcast ds (setAt (ds !! j) s' sh'))
+         | r > 0 ] ++
+         [ do ps <- shuffle sh `suchThat` (/= sh)
+              return (Broadcast ds (foldr (uncurry setAt) sh' (zip ds ps)))
+         | length (nub sh) > 1 ]
   , if r == 0 then Index <$> choose (-1, 1)
     else Index <$> elements [-1, sh !! 0, sh !! 0 + 1]
   ] ++

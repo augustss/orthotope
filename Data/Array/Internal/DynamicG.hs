@@ -606,18 +606,23 @@ allA p (A sh t) = allT sh p t
 -- and just replicate the data along all other dimensions.
 -- The list of dimension indices must have the same rank as the argument array
 -- and it must be strictly ascending.
--- Fails if an index is not a dimension of the result.
-broadcast :: (HasCallStack, Vector v, VecElem v a) =>
+-- Fails if an index is not a dimension of the result or the argument's
+-- dimensions differ from the result's at those indices.
+broadcast :: HasCallStack =>
              [Int] -> ShapeL -> Array v a -> Array v a
-broadcast ds sh a | length ds /= rank a = error "broadcast: wrong number of broadcasts"
-                  | any (\ d -> d < 0 || d >= r) ds = error "broadcast: bad dimension index"
-                  | not (ascending ds) = error "broadcast: unordered dimensions"
-                  | badShape sh = error $ "broadcast: bad shape " ++ show sh
-                  | otherwise = stretch sh $ reshape rsh a
+broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
+                              error "broadcast: bad dimension index"
+                          | not (strictlyAscending ds) =
+                              error "broadcast: unordered dimensions"
+                          | badShape sh =
+                              error $ "broadcast: bad shape " ++ show sh
+                          | permute ds sh /= ash =
+                              error $ "broadcast: shape mismatch "
+                                      ++ show (ash, ds, sh)
+                          | otherwise =
+                              A sh $ broadcastT [ i `notElem` ds
+                                                | i <- [0 .. r - 1] ] t
   where r = length sh
-        rsh = [ if i `elem` ds then s else 1 | (i, s) <- zip [0..] sh ]
-        ascending (x:y:ys) = x < y && ascending (y:ys)
-        ascending _ = True
 
 -- | Update the array at the specified indicies to the associated value.
 -- Fails if an index is out of bounds or not of the array's rank.
