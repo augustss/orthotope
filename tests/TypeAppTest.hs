@@ -39,7 +39,14 @@ import Test.HUnit (assertEqual)
 
 test :: Test
 test = testGroup "TypeApp"
-  [ testCase "index" $ do
+  [ testCase "order" $ do
+      assertEqual "S" [0, 0, 0, 0, 0]
+        (S.toList (S.stretchOuter @5 (S.constant 0 :: S.Array '[1, 1] Int)))
+      assertEqual "SS" [0, 0, 0, 0, 0]
+        (SS.toList (SS.stretchOuter @5 (SS.constant 0 :: SS.Array '[1, 1] Int)))
+      assertEqual "SU" [0, 0, 0, 0, 0]
+        (SU.toList (SU.stretchOuter @5 (SU.constant 0 :: SU.Array '[1, 1] Int)))
+  , testCase "index" $ do
       assertEqual "SS" [3, 4]
         (SS.toList (SS.index @3 @'[2] @Int
                       (SS.fromList [1 .. 6] :: SS.Array '[3, 2] Int) 1))

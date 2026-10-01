@@ -62,6 +62,7 @@ import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal
+import Data.Array.Internal.Shape(natT)
 
 -- | Arrays stored in a /v/ with values of type /a/.
 type role Array nominal representational nominal
@@ -77,7 +78,7 @@ instance (KnownNat n, Vector v, Read a, VecElem v a) => Read (Array n v a) where
   readsPrec p = readParen (p > 10) $ \ r1 ->
     [(fromList s xs, r4)
     | ("fromList", r2) <- lex r1, (s, r3) <- readsPrec 11 r2
-    , (xs, r4) <- readsPrec 11 r3, length s == valueOf @n, not (badShape s)
+    , (xs, r4) <- readsPrec 11 r3, length s == natT @n, not (badShape s)
     , product s == length xs]
 
 instance (Vector v, Eq a, VecElem v a, Eq (v a)) => Eq (Array n v a) where
@@ -113,7 +114,7 @@ shapeL (A s _) = s
 -- O(1) time.
 {-# INLINE rank #-}
 rank :: forall n v a . (KnownNat n) => Array n v a -> Int
-rank (A _ _) = valueOf @n
+rank (A _ _) = natT @n
 
 -- | Index into an array.  Fails if the index is out of bounds.
 -- O(1) time.
@@ -146,9 +147,8 @@ fromList :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
             ShapeL -> [a] -> Array n v a
 fromList ss vs | badShape ss = error $ "fromList: bad shape " ++ show ss
                | n /= l = error $ "fromList: size mismatch " ++ show (ss, l)
-               | length ss /= valueOf @n =
-                   error $ "fromList: rank mismatch "
-                           ++ show (ss, valueOf @n :: Int)
+               | length ss /= natT @n =
+                   error $ "fromList: rank mismatch " ++ show (ss, natT @n)
                | otherwise = A ss $ T st 0 $ vFromListN l vs
   where n : st = getStridesT ss
         l = length vs
@@ -162,9 +162,8 @@ fromVector :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =
               ShapeL -> v a -> Array n v a
 fromVector ss v | badShape ss = error $ "fromVector: bad shape " ++ show ss
                 | n /= l = error $ "fromVector: size mismatch " ++ show (ss, l)
-                | length ss /= valueOf @n =
-                    error $ "fromVector: rank mismatch "
-                            ++ show (ss, valueOf @n :: Int)
+                | length ss /= natT @n =
+                    error $ "fromVector: rank mismatch " ++ show (ss, natT @n)
                 | otherwise = A ss $ T st 0 v
   where n : st = getStridesT ss
         l = vLength v
@@ -203,8 +202,8 @@ reshape :: forall n' n v a .
 reshape sh (A sh' t@(T ost oo v))
   | badShape sh = error $ "reshape: bad shape " ++ show sh
   | n /= n' = error $ "reshape: size mismatch " ++ show (sh, sh')
-  | length sh /= valueOf @n' =
-      error $ "reshape: rank mismatch " ++ show (sh, valueOf @n' :: Int)
+  | length sh /= natT @n' =
+      error $ "reshape: rank mismatch " ++ show (sh, natT @n')
   | vLength v == 1 = A sh $ T (map (const 0) sh) 0 v  -- Fast special case for singleton vector
   | Just nst <- simpleReshape ost sh' sh = A sh $ T nst oo v
   | otherwise = A sh $ T st 0 $ toVectorT sh' t
@@ -254,8 +253,8 @@ unScalar (A _ t) = unScalarT t
 constant :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
             ShapeL -> a -> Array n v a
 constant sh | badShape sh = error $ "constant: bad shape " ++ show sh
-            | length sh /= valueOf @n =
-                error $ "constant: rank mismatch " ++ show (sh, valueOf @n :: Int)
+            | length sh /= natT @n =
+                error $ "constant: rank mismatch " ++ show (sh, natT @n)
             | otherwise = A sh . constantT sh
 
 -- | Map over the array elements.
@@ -322,7 +321,7 @@ transpose is (A sh t) | l > n =
                           error $ "transpose: not a permutation: " ++ show is
                       | otherwise = A (permute is' sh) (transposeT is' t)
   where l = length is
-        n = valueOf @n
+        n = natT @n
         is' = is ++ [l .. n-1]
 
 -- | Append two arrays along the outermost dimension.
@@ -411,9 +410,9 @@ unravel = rerank @1 scalar
 {-# INLINE window #-}
 window :: forall n' n v a . (HasCallStack, KnownNat n, KnownNat n') =>
           [Int] -> Array n v a -> Array n' v a
-window aws a | valueOf @n' /= length aws + valueOf @n =
+window aws a | natT @n' /= length aws + natT @n =
                  error $ "window: rank mismatch "
-                         ++ show (aws, shapeL a, valueOf @n' :: Int)
+                         ++ show (aws, shapeL a, natT @n')
 -- The window list is checked before the shape is built, so that the shape a
 -- message shows holds no error of its own; a window of 0 over an extent of
 -- maxBound makes one past it, which the message shows as an Integer.
@@ -484,7 +483,7 @@ rotate k a@(A sh at)
   -- where reshape copied nothing.
   | otherwise = normalize $ rerank @d @p @(p + 1) f a
  where
-  d = valueOf @d
+  d = natT @d
   (osh, ish) = splitAt d sh
   sh' = osh ++ k : ish
   -- Whether f's c copies of a subarray hold more than maxBound elements: they
@@ -547,7 +546,7 @@ rerank :: forall n i o v v' a b .
           , KnownNat n, KnownNat o, KnownNat (n+o)) =>
           (Array i v a -> Array o v' b) -> Array (n+i) v a -> Array (n+o) v' b
 rerank f (A sh t)
-  | valueOf @o == (0 :: Int), 0 `elem` osh =
+  | natT @o == 0, 0 `elem` osh =
     A osh $ emptyT osh
   | all (== 1) osh, [s] <- subArraysT osh t =
     case f (A ish s) of  -- one subarray: a view of f's result
@@ -556,7 +555,7 @@ rerank f (A sh t)
   ravelOuter "rerank" osh $
   map (f . A ish) $
   subArraysT osh t
-  where (osh, ish) = splitAt (valueOf @n) sh
+  where (osh, ish) = splitAt (natT @n) sh
 
 -- As DynamicG's ravelOuter.
 {-# INLINABLE ravelOuter #-}
@@ -590,7 +589,7 @@ rerank2 :: forall n i o v a b c .
 rerank2 f (A sha ta) (A shb tb) | osh /= osh' =
                                   error $ "rerank2: shape mismatch "
                                           ++ show (osh, osh')
-                                | valueOf @o == (0 :: Int), 0 `elem` osh =
+                                | natT @o == 0, 0 `elem` osh =
                                   A osh $ emptyT osh
                                 | all (== 1) osh, [sa] <- subArraysT osh ta,
                                   [sb] <- subArraysT osh tb =
@@ -605,7 +604,7 @@ rerank2 f (A sha ta) (A shb tb) | osh /= osh' =
           (subArraysT osh tb)
   where (osh, isha) = splitAt n sha
         (osh', ishb) = splitAt n shb
-        n = valueOf @n
+        n = natT @n
 
 -- | Reverse the given dimensions, with the outermost being dimension 0.
 -- Fails if a given dimension is not one of the array's.
@@ -646,7 +645,7 @@ allSameA (A sh t) = allSameT sh t
 instance (KnownNat r, Vector v, VecElem v a, Arbitrary a) => Arbitrary (Array r v a) where
   arbitrary = do
     -- Don't generate huge number of elements
-    ss <- replicateM (valueOf @r) (getSmall . getPositive <$> arbitrary) `suchThat` ((< 10000) . product)
+    ss <- replicateM (natT @r) (getSmall . getPositive <$> arbitrary) `suchThat` ((< 10000) . product)
     fromList ss <$> vector (product ss)
 
 -- | Sum of all elements.
@@ -714,7 +713,7 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
                           | otherwise =
                               A sh $ broadcastT [ i `notElem` ds
                                                 | i <- [0 .. r - 1] ] t
-  where r = valueOf @r'
+  where r = natT @r'
 
 -- | Generate an array with a function that computes the value for each index.
 {-# INLINE generate #-}
@@ -722,8 +721,8 @@ generate :: forall n v a .
             (HasCallStack, KnownNat n, Vector v, VecElem v a) =>
             ShapeL -> ([Int] -> a) -> Array n v a
 generate sh | badShape sh = error $ "generate: bad shape " ++ show sh
-            | length sh /= valueOf @n =
-                error $ "generate: rank mismatch " ++ show (sh, valueOf @n :: Int)
+            | length sh /= natT @n =
+                error $ "generate: rank mismatch " ++ show (sh, natT @n)
             | otherwise = A sh . generateT sh
 
 -- | Iterate a function n times.

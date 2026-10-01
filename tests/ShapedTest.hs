@@ -22,18 +22,20 @@ import qualified Data.Array.Dynamic as D
 import qualified Data.Array.DynamicS as DS
 import qualified Data.Array.Ranked as R
 import qualified Data.Array.RankedS as RS
-import Data.Array.Shape (withShape, withShapeP)
+import Data.Array.Shape (listP, validShape, withShape, withShapeP)
 import Data.Array.Shaped
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.ShapedG as SG
 import qualified Data.Array.ShapedS as SS
 import qualified Data.Array.ShapedU as SU
+import Data.Proxy (Proxy(..))
 import qualified Data.Vector as V
 import Data.Word (Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
-import Views (Owns (..), assertThrowsIn, assertThrowsWith)
+import Views
+  (Owns (..), assertThrowsIn, assertThrowsWith, assertWhnfThrowsIn)
 
 test :: Test
 test = testGroup "Shaped" $
@@ -58,6 +60,12 @@ test = testGroup "Shaped" $
       index_4 = assertThrowsWith "<0" "index: out of bounds (-1,2)"
                                  (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
+      -- An extent past maxBound fails as it is read, in index or in making
+      -- the array, whichever GHC evaluates first; so the array is made as
+      -- a user would make it, not left undefined, which an INLINABLE index
+      -- forced first.
+      index_6 = assertWhnfThrowsIn "6" "Shape"
+                  (index (constant 0 :: Array '[18446744073709551619] Int) 3)
       -- ShapedG's show need not know how to show a vector.
       constraints_3 = assertEqual "3" (show a1)
                                       (showG (SG.fromList [1..6]
@@ -73,6 +81,14 @@ test = testGroup "Shaped" $
                                   (fromList [1,2] :: Array '[] Int)
       fromList_2 = assertThrowsIn "sh" "fromList"
                                   (fromList [1,2] :: Array [4,5] Int)
+      -- Shapes with an extent or a size past maxBound, the extent below 2^64:
+      -- fromList at '[2^64+3] made GHC 9.14.1 panic, not 9.14.2.
+      fromList_4 = assertThrowsIn "4" "Shape"
+                                  (fromList []
+                                     :: Array [4294967296, 4294967296] Int)
+      fromList_5 = assertThrowsIn "5" "Shape"
+                                  (fromList [1,2,3]
+                                     :: Array '[9223372036854775811] Int)
       fromVector_1 = assertEqual "1" a1 (fromVector $ V.fromList [1..6])
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector (V.fromList [1..5])
@@ -108,9 +124,21 @@ test = testGroup "Shaped" $
       stretch_2 = assertEqual "2" (fromList @[2,2,3,2] [1,1,2,2,3,3,4,4,5,5,6,6,1,1,2,2,3,3,4,4,5,5,6,6])
                                   (stretch @[2,2,3,2] (reshape @[1,2,3,1] a1))
 
+      stretch_6 = assertThrowsIn "6" "Shape"
+                                 (stretch @[4294967296, 4294967296]
+                                          (fromList [7] :: Array [1,1] Int))
+      stretchOuter_2 = assertWhnfThrowsIn "2" "Shape"
+                                          (stretchOuter @4611686018427387904
+                                             (constant 0 :: Array '[1, 4] Int))
       scalar_1 = assertEqual "1" a4 (scalar 5)
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
       constant_1 = assertEqual "1" (fromList [1,1,1,1,1,1]) (constant 1 :: Array [2,3] Int)
+      -- Extents past maxBound.
+      iterateN_1 = assertWhnfThrowsIn "1" "Shape"
+                                      (iterateN @18446744073709551617 (+ 1)
+                                                (0 :: Int))
+      iota_5 = assertWhnfThrowsIn "5" "Shape"
+                                  (iota :: Array '[18446744073709551615] Int)
       broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
                                     (toList (broadcast @'[0] @'[3,2]
                                                (index a1 0)))
@@ -121,6 +149,12 @@ test = testGroup "Shaped" $
                                     (toList (broadcast @'[1] @'[2,3]
                                                (fromList [1,2,3]
                                                   :: Array '[3] Int)))
+      constant_2 = assertThrowsIn "2" "Shape"
+                                  (constant 0
+                                     :: Array [4294967296, 4294967296] Int)
+      generate_1 = assertThrowsIn "1" "Shape"
+                                  (generate (const 0)
+                                     :: Array [4294967296, 4294967296] Int)
       iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
                                (toList (iota :: Array '[300] Word8))
       mapA_1 = assertEqual "1" (fromList [2..7]) (mapA succ a1)
@@ -135,6 +169,24 @@ test = testGroup "Shaped" $
                               (pad @['(1,2), '(3,4)] 9 a1)
       a5 :: Array '[2,3,4] Int
       a5 = fromList [1..24]
+      -- Extents summing past maxBound.
+      pad_3 = assertWhnfThrowsIn "3" "pad"
+                (pad @'[ '(9223372036854775807, 9223372036854775807)] 0
+                     (fromList [1,2,3] :: Array '[3] Int)
+                   :: Array '[18446744073709551617] Int)
+      -- A padded size past maxBound.
+      pad_5 = assertWhnfThrowsIn "5" "pad"
+                (pad @['(0,0), '(0,4294967294)] 0
+                     (constant 7 :: Array [4294967296, 2] Int)
+                   :: Array [4294967296, 4294967296] Int)
+      -- A padded shape whose inner part has more elements than an Int counts.
+      pad_6 = assertWhnfThrowsIn "6" "pad"
+                (pad @'[ '(0,0), '(4611686018427387904,0)] 0
+                     (constant 0 :: Array '[0,2,4] Int))
+      -- A padding past maxBound.
+      pad_7 = assertWhnfThrowsIn "7" "Shape"
+                (pad @'[ '(18446744073709551616, 0)] 0
+                     (fromList [1] :: Array '[1] Int))
       transpose_1 = assertEqual "1" (fromList [1,2,3,4,
                                                5,6,7,8,
                                                9,10,11,12,
@@ -215,8 +267,18 @@ test = testGroup "Shaped" $
                                                9,10,11,12,
                                                21,22,23,24])
                                     (transpose @'[1,0] a5)
+      -- A permuted shape whose inner part has more elements than an Int counts.
+      transpose_10 = assertWhnfThrowsIn "10" "transpose"
+                       (transpose @'[2,0,1]
+                          (constant 0
+                             :: Array '[4611686018427387904, 4, 0] Int))
       append_1 = assertEqual "1" (fromList [1..9])
                                  (append a1 (fromList @[1,3] [7,8,9]))
+      -- Extents summing past maxBound, which the Shape class rejects in the
+      -- result's type.
+      append_2 = assertWhnfThrowsIn "2" "Shape"
+                   (append (constant 0 :: Array '[9223372036854775807] Int)
+                           (constant 0 :: Array '[9223372036854775807] Int))
       ravel_1 = assertEqual "1" (fromList @[3,2,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                 (ravel $ fromList @'[3] [a1,a1,a1])
       unravel_1 = assertEqual "1" [a1,a1,a1]
@@ -248,12 +310,20 @@ test = testGroup "Shaped" $
                                                       13,14,15,
                                                       18,19,20])
                                  (window @[3,3] a6)
+      -- A result extent past maxBound.
+      window_6 = assertWhnfThrowsIn "6" "Shape"
+                   (window @'[0]
+                      (constant 0 :: Array '[9223372036854775807] Int))
       stride_1 = assertEqual "1" (fromList @[2,2,2] [1,3,
                                                     9,11,
 
                                                     13,15,
                                                     21,23])
                                  (stride @[1,2,2] a5)
+      -- A type-level stride past maxBound fails as stride returns.
+      stride_7 = assertWhnfThrowsIn "7" "Shape"
+                                    (stride @'[18446744073709551616]
+                                       (fromList [1,2,3] :: Array '[3] Int))
       slice_1 = assertEqual "1" (fromList @[2,2,1] [8,12,20,24])
                                 (slice @['(0,2), '(1,2), '(3,1)] a5)
       box = scalar . Just
@@ -273,6 +343,11 @@ test = testGroup "Shaped" $
                                  (rerank @3 box a5)
       a7 = mapA succ a5
       dot x y = reduce (+) 0 $ zipWithA (*) x y
+      -- Outer extents whose product passes maxBound, beside an empty inner one:
+      -- f is applied to the first subarray, as to any other.
+      rerank_5 = assertThrowsIn "5" "f"
+                   (rerank @2 (\ _ -> error "f" :: Array '[0] Int)
+                      (constant 0 :: Array '[4294967296, 4294967296, 0] Int))
       rerank2_1 = assertEqual "1" (fromList [40,200,488,904,1448,2120])
                                   (rerank2 @2 dot a5 a7)
       rev_1 = assertEqual "1" (fromList [3,2,1,6,5,4])
@@ -282,9 +357,44 @@ test = testGroup "Shaped" $
       withShapeP_1 = assertThrowsIn "1" "withShapeP"
                                     (withShapeP [-1] (\ _ -> ()))
       withShape_1 = assertThrowsIn "1" "withShape" (withShape [-1] ())
+      -- A shape of exactly maxBound elements passes the check, in one extent
+      -- and as a product.
+      sizeP_1 = assertEqual "1" [maxBound, maxBound]
+                  [ size (constant 0 :: Array '[9223372036854775807] Int)
+                  , size (constant 0 :: Array '[7, 1317624576693539401] Int) ]
+      -- A shape fails if any inner part of it has more elements than an Int
+      -- counts, though an outer extent of 0 leaves it none.
+      shapeRule_1 = do
+        assertThrowsIn "1" "Shape"
+          (shapeL (constant 0 :: Array '[0, 4611686018427387904, 4] Int))
+        assertEqual "2" [4611686018427387904, 4, 0]
+          (shapeL (constant 0 :: Array '[4611686018427387904, 4, 0] Int))
+        assertEqual "3" [False, True]
+          (map (\ s -> validShape s) [[0, 4611686018427387904, 4],
+                                      [4611686018427387904, 4, 0]])
+      -- A type-level list that is not a shape is not checked as one: strides
+      -- whose product passes maxBound, and a permutation of 22 axes, whose
+      -- inner part from 1 multiplies to 21!.
+      listP_1 = do
+        assertEqual "1" [1] (toList (stride @'[4294967296, 4294967296]
+                                       (fromList @'[2, 2] [1 .. 4 :: Int])))
+        assertEqual "2" [0 .. 21] (listP p)
+        assertThrowsIn "3" "Shape" (shapeP p)
+        where p = Proxy :: Proxy '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+                                   14, 15, 16, 17, 18, 19, 20, 21]
       convertE_1 = assertEqual "1" (Left "convert: shape mismatch ([2],[3])")
                                    (convertE (D.fromList [2] [1,2 :: Int])
                                       :: Either String (Array '[3] Int))
+      -- convertE fails with Left where the shapes differ and where the Shaped
+      -- type's shape fails, rather than throwing.
+      convertE_2 = do
+        assertEqual "1"
+          (Left "convert: shape mismatch ([2,3],[4294967296,4294967296])")
+          (() <$ (convertE (D.fromList [2, 3] [1 .. 6 :: Int])
+                    :: Either String (Array '[4294967296, 4294967296] Int)))
+        assertEqual "2" (Left "convert: bad shape [0,4611686018427387904,4]")
+          (() <$ (convertE (D.constant [0, 4611686018427387904, 4] (0 :: Int))
+                    :: Either String (Array '[0, 4611686018427387904, 4] Int)))
       -- rnf forces no element outside the view.
       rnf_1 = assertEqual "1" ()
                 (rnf (index (fromList [1,2,undefined,undefined]
@@ -355,6 +465,7 @@ test = testGroup "Shaped" $
         , testCase "index_3" index_3
         , testCase "index_4" index_4
         , testCase "index_5" index_5
+        , testCase "index_6" index_6
         , testCase "constraints_3" constraints_3
         , testCase "toList_1" toList_1
         , testCase "toList_2" toList_2
@@ -362,6 +473,8 @@ test = testGroup "Shaped" $
         , testCase "toVector_2" toVector_2
         , testCase "fromList_1" fromList_1
         , testCase "fromList_2" fromList_2
+        , testCase "fromList_4" fromList_4
+        , testCase "fromList_5" fromList_5
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
         , testCase "normalize_1" normalize_1
@@ -370,18 +483,28 @@ test = testGroup "Shaped" $
         , testCase "reshape_2" reshape_2
         , testCase "stretch_1" stretch_1
         , testCase "stretch_2" stretch_2
+        , testCase "stretch_6" stretch_6
+        , testCase "stretchOuter_2" stretchOuter_2
         , testCase "scalar_1" scalar_1
         , testCase "unScalar_1" unScalar_1
         , testCase "constant_1" constant_1
+        , testCase "iterateN_1" iterateN_1
+        , testCase "iota_5" iota_5
         , testCase "broadcast_1" broadcast_1
         , testCase "broadcast_2" broadcast_2
         , testCase "broadcast_3" broadcast_3
+        , testCase "constant_2" constant_2
+        , testCase "generate_1" generate_1
         , testCase "iota_1" iota_1
         , testCase "mapA_1" mapA_1
         , testCase "mapA_2" mapA_2
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWith3A_1" zipWith3A_1
         , testCase "pad_1" pad_1
+        , testCase "pad_3" pad_3
+        , testCase "pad_5" pad_5
+        , testCase "pad_6" pad_6
+        , testCase "pad_7" pad_7
         , testCase "transpose_1" transpose_1
         , testCase "transpose_2" transpose_2
         , testCase "transpose_3" transpose_3
@@ -389,22 +512,31 @@ test = testGroup "Shaped" $
         , testCase "transpose_5" transpose_5
         , testCase "transpose_6" transpose_6
         , testCase "transpose_9" transpose_9
+        , testCase "transpose_10" transpose_10
         , testCase "append_1" append_1
+        , testCase "append_2" append_2
         , testCase "ravel_1" ravel_1
         , testCase "unravel_1" unravel_1
         , testCase "window_1" window_1
+        , testCase "window_6" window_6
         , testCase "stride_1" stride_1
+        , testCase "stride_7" stride_7
         , testCase "slice_1" slice_1
         , testCase "rerank_1" rerank_1
         , testCase "rerank_2" rerank_2
         , testCase "rerank_3" rerank_3
         , testCase "rerank_4" rerank_4
+        , testCase "rerank_5" rerank_5
         , testCase "rerank2_1" rerank2_1
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
         , testCase "withShapeP_1" withShapeP_1
         , testCase "withShape_1" withShape_1
+        , testCase "sizeP_1" sizeP_1
+        , testCase "shapeRule_1" shapeRule_1
+        , testCase "listP_1" listP_1
         , testCase "convertE_1" convertE_1
+        , testCase "convertE_2" convertE_2
         , testCase "rnf_1" rnf_1
         , testCase "convert_1" convert_1
         , testCase "convert_2" convert_2

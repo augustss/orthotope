@@ -24,7 +24,7 @@ import qualified Data.Vector as V
 import qualified Data.Vector.Generic as VG
 import qualified Data.Vector.Unboxed as VU
 import qualified Data.Vector.Storable as VS
-import GHC.TypeLits(KnownNat)
+import GHC.TypeLits(KnownNat, natVal)
 
 import qualified Data.Array.Internal as I
 import qualified Data.Array.Internal.Dynamic as D
@@ -61,21 +61,30 @@ class Convert a b where
   convertE = Right . convert
   {-# MINIMAL convert | convertE #-}
 
--- The check of a conversion to a Shaped array: the shape against the type's.
+-- Whether a shape is the one the type gives. Monomorphic, so that no client
+-- calls base's list equality with Integer's dictionary.
+sameShape :: [Int] -> [Integer] -> Bool
+sameShape (x : xs) (y : ys) = toInteger x == y && sameShape xs ys
+sameShape [] [] = True
+sameShape _ _ = False
+
+-- The checks of a conversion to a Shaped array: the shape against the type's,
+-- then the type's against the check of 'shapeP', made once a dictionary.
 shapedE :: Shape sh => Proxy sh -> [Int] -> r -> Either String r
-shapedE p sh r | sh /= sh' = Left $ "convert: shape mismatch "
-                                    ++ show (sh, sh')
+shapedE p sh r | not (sameShape sh ns) = Left $ "convert: shape mismatch "
+                                                ++ show (sh, ns)
+               | not (validP p) = Left $ "convert: bad shape " ++ show ns
                | otherwise = Right r
-  where sh' = shapeP p
+  where ns = natsP p
 
 -- The check of a conversion to a Ranked array: the shape's rank against the
 -- type's.
-rankedE :: forall n r . KnownNat n => Proxy n -> [Int] -> r -> Either String r
-rankedE _ sh r
-  | length sh /= n =
+rankedE :: KnownNat n => Proxy n -> [Int] -> r -> Either String r
+rankedE p sh r
+  | toInteger (length sh) /= n =
       Left $ "convert: rank mismatch " ++ show (sh, n)
   | otherwise = Right r
-  where n = I.valueOf @n
+  where n = natVal p
 
 -- We write these instances like "instance (a ~ b) => Convert (X a) (Y b)" so
 -- that instance resolution will commit to them as soon as it knows the array

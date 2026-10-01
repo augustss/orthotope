@@ -79,8 +79,19 @@ in another module that it wraps; where the error names an operation it called,
 the stack may stop at a line inside the operation. Some failures hold throughout
 and go unsaid: a shape with a negative extent or with more elements
 than an `Int` counts, extents or paddings summing past `maxBound`, and,
-in the `Ranked` modules, a rank other than the one the types give. The `Shaped`
-modules check most arguments in their types instead.
+in the `Ranked` modules, a rank other than the one the types give.
+In the `Shaped` modules a shape also fails if any inner part of it,
+the dimensions from some one inward, has more elements than an `Int` counts,
+though an outer extent of 0 leaves the shape none: the type
+`'[0, 4611686018427387904, 4]` fails for its rows
+of `'[4611686018427387904, 4]`, where `Dynamic` accepts the shape
+`[0, 4611686018427387904, 4]`. The `Shaped` modules check most arguments
+in their types instead. A number past `maxBound` in a `Shaped` or `Ranked` type
+fails where it is read. Unless the operation checks it itself, such a shape
+or number fails in the `Shape` class or a function beside it, with an error
+that names `Shape` rather than the operation and, for a shape, a call stack
+that stops in `Shape`. An operation makes these checks before it returns,
+so no array an operation returns has a shape that fails.
 
 The functions of `Data.Array.Internal` have contracts, which the operations
 establish before calling them. A call that breaks one is a bug, in orthotope

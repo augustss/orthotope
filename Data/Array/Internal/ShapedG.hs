@@ -123,7 +123,7 @@ index :: forall s sh v a . (HasCallStack, KnownNat s) =>
          Array (s:sh) v a -> Int -> Array sh v a
 index (A t) i | i < 0 || i >= s = error $ "index: out of bounds " ++ show (i, s)
               | otherwise = A $ indexT t i
-  where s = valueOf @s
+  where s = natT @s
         -- The outer extent alone in the error: index has no Shape constraint
         -- to show the rest of the shape by.
 
@@ -215,16 +215,19 @@ reshape' sh sh' (A t@(T ost oo v))
 {-# INLINE stretch #-}
 stretch :: forall sh' sh v a . (Shape sh', ValidStretch sh sh') =>
            Array sh v a -> Array sh' v a
-stretch = stretch' (stretching (Proxy :: Proxy sh) (Proxy :: Proxy sh'))
+stretch a = sizeT @sh' `seq`  -- the result's size checked now; see natT
+            stretch' (stretching (Proxy :: Proxy sh) (Proxy :: Proxy sh')) a
 
 stretch' :: [Bool] -> Array sh v a -> Array sh' v a
 stretch' str (A vs) = A $ stretchT str vs
 
 -- | Change the size of the outermost dimension by replication.
 {-# INLINE stretchOuter #-}
-stretchOuter :: forall s sh v a . (Shape sh) =>
+stretchOuter :: forall s sh v a . (KnownNat s, Shape sh) =>
                 Array (1 : sh) v a -> Array (s : sh) v a
-stretchOuter (A vs) = A $ stretchT (True : map (const False) (strides vs)) vs
+-- the result's size checked now; see natT
+stretchOuter (A vs) = sizeT @(s : sh) `seq`
+                      A $ stretchT (True : map (const False) (strides vs)) vs
 
 -- | Convert a value to a scalar (rank 0) array.
 -- O(1) time.
@@ -275,12 +278,17 @@ zipWith3A f a@(A t) (A t') (A t'') = A $ zipWith3T (shapeL a) f t t' t''
 -- copies it out.
 {-# INLINE pad #-}
 pad :: forall ps sh' sh a v .
-       (Vector v, VecElem v a, Padded ps sh sh', Shape sh) =>
+       (HasCallStack, Vector v, VecElem v a, Padded ps sh sh', Shape sh) =>
        a -> Array sh v a -> Array sh' v a
-pad v a@(A at) | all (== (0, 0)) aps = A at  -- no padding: the array itself
-               | otherwise = A $ padT v aps ash at
+pad v a@(A at) | or (zipWith (\ (l, h) s -> sumOverflows [l, s, h]) aps ash) =
+                   error $ "pad: padding past maxBound " ++ show (aps, ash)
+               | not (validShape sh) = error $ "pad: bad shape " ++ show sh
+               -- Built past the checks, not bound above them: see natT.
+               | all (== (0, 0)) aps = A at  -- no padding: the array itself
+               | otherwise = A (padT v aps ash at)
   where ash = shapeL a
         aps = padded (Proxy :: Proxy ps) (Proxy :: Proxy sh)
+        sh = zipWithLong2 (\ (l, h) s -> l + s + h) aps ash
 
 -- | Do an arbitrary array transposition.
 -- The transposition argument, which its type checks, is a permutation of the
@@ -289,13 +297,17 @@ pad v a@(A at) | all (== (0, 0)) aps = A at  -- no padding: the array itself
 -- O(1) time.
 {-# INLINE transpose #-}
 transpose :: forall is sh v a .
-             (Permutation is, Rank is <= Rank sh, Shape sh, Shape is, KnownNat (Rank sh)) =>
+             (HasCallStack, Permutation is, Rank is <= Rank sh, Shape sh,
+              Shape is, KnownNat (Rank sh)) =>
              Array sh v a -> Array (Permute is sh) v a
-transpose (A t) = A (transposeT is' t)
-  where l = length is
+transpose a@(A t) | not (validShape sh') =
+                      error $ "transpose: bad shape " ++ show sh'
+                  | otherwise = A (transposeT is' t)
+  where sh' = permute is' (shapeL a)
+        l = length is
         n = valueOf @(Rank sh)
         is' = is ++ [l .. n-1]
-        is = shapeP (Proxy :: Proxy is)
+        is = listP (Proxy :: Proxy is)
 
 -- | Append two arrays along the outermost dimension.
 -- All dimensions but the outermost, which the types check, are the same.
@@ -309,8 +321,8 @@ append :: forall sh m n v a .
           Array (m ': sh) v a -> Array (n ': sh) v a -> Array (m+n ': sh) v a
 append a@(A ta) b@(A tb)
   -- nothing to append to: the other array itself
-  | valueOf @m == (0 :: Int) = A tb
-  | valueOf @n == (0 :: Int) = A ta
+  | natT @m == 0 = A tb
+  | natT @n == 0 = A ta
   | otherwise = fromVector (vAppend (toVector a) (toVector b))
 
 -- | Turn a rank-1 array of arrays into a single array by making the outer array
@@ -350,9 +362,11 @@ unravel = rerank @1 scalar
 -- @wa `index` i1 ... `index` ik == slice [(i1,w1),...,(ik,wk)] a@.
 {-# INLINE window #-}
 window :: forall ws sh' sh v a .
-          (Window ws sh sh', KnownNat (Rank ws)) =>
+          (Window ws sh sh', KnownNat (Rank ws), Shape sh') =>
           Array sh v a -> Array sh' v a
-window (A (T ss o v)) = A (T (ss' ++ ss) o v)
+-- the result's size checked now; see natT
+window (A (T ss o v)) = sizeT @sh' `seq`
+                        A (T (ss' ++ ss) o v)
   where ss' = take (valueOf @(Rank ws)) ss
 
 -- | Stride the outermost dimensions.
@@ -363,8 +377,10 @@ window (A (T ss o v)) = A (T (ss' ++ ss) o v)
 stride :: forall ts sh' sh v a .
           (Stride ts sh sh', Shape ts) =>
           Array sh v a -> Array sh' v a
-stride (A (T ss o v)) = A (T (zipWith (*) (ats ++ repeat 1) ss) o v)
-  where ats = shapeP (Proxy :: Proxy ts)
+stride (A (T ss o v)) =
+  foldr seq () ats `seq`  -- check now
+  A (T (zipWith (*) (ats ++ repeat 1) ss) o v)
+  where ats = listP (Proxy :: Proxy ts)
 
 -- | Extract a slice of an array.
 -- The first type argument is a list of (offset, length) pairs.
@@ -432,7 +448,7 @@ rerank2 f aa@(A ta) (A tb)
 {-# INLINE rev #-}
 rev :: forall rs sh v a . (ValidDims rs sh, Shape rs, Shape sh) => Array sh v a -> Array sh v a
 rev a@(A t) = A (reverseT rs sh t)
-  where rs = shapeP (Proxy :: Proxy rs)
+  where rs = listP (Proxy :: Proxy rs)
         sh = shapeL a
 
 -- | Reduce all elements of an array into a rank 0 array.
@@ -512,7 +528,8 @@ broadcast :: forall ds sh' sh v a .
               Broadcast ds sh sh',
               Vector v, VecElem v a) =>
              Array sh v a -> Array sh' v a
-broadcast a = stretch' bc $
+broadcast a = sizeT @sh' `seq`  -- the result's size checked now; see natT
+              stretch' bc $
               reshape' rsh sh a
   where sh' = shapeP (Proxy :: Proxy sh')
         sh = shapeP (Proxy :: Proxy sh)
@@ -531,7 +548,7 @@ generate = A . generateT (shapeP (Proxy :: Proxy sh))
 iterateN :: forall n v a .
             (Vector v, VecElem v a, KnownNat n) =>
             (a -> a) -> a -> Array '[n] v a
-iterateN f = A . iterateNT (valueOf @n) f
+iterateN f = A . iterateNT (natT @n) f
 
 -- | Generate a vector from 0 to n-1.
 -- Each element is evaluated to weak head normal form as it is stored.
@@ -539,4 +556,4 @@ iterateN f = A . iterateNT (valueOf @n) f
 iota :: forall n v a .
         (Vector v, VecElem v a, KnownNat n, Num a) =>
         Array '[n] v a
-iota = A $ iotaT (valueOf @n)
+iota = A $ iotaT (natT @n)

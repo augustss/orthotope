@@ -218,7 +218,7 @@ zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 -- O(n) time.
 -- With no padding, the result is the array itself, sharing its vector; 'force'
 -- copies it out.
-pad :: forall ps sh' sh a . (Padded ps sh sh', Shape sh) =>
+pad :: forall ps sh' sh a . (HasCallStack, Padded ps sh sh', Shape sh) =>
        a -> Array sh a -> Array sh' a
 pad v = A . G.pad @ps v . unA
 
@@ -228,7 +228,8 @@ pad v = A . G.pad @ps v . unA
 -- outermost dimensions it permutes.
 -- O(1) time.
 transpose :: forall is sh a .
-             (Permutation is, Rank is <= Rank sh, Shape sh, Shape is, KnownNat (Rank sh)) =>
+             (HasCallStack, Permutation is, Rank is <= Rank sh, Shape sh,
+              Shape is, KnownNat (Rank sh)) =>
              Array sh a -> Array (Permute is sh) a
 transpose = A . G.transpose @is . unA
 
@@ -264,7 +265,7 @@ unravel = A . G.mapA A . G.unravel . unA
 -- @[8,10,3,3,8]@.
 -- O(1) time.
 window :: forall ws sh' sh a .
-          (Window ws sh sh', KnownNat (Rank ws)) =>
+          (Window ws sh sh', KnownNat (Rank ws), Shape sh') =>
           Array sh a -> Array sh' a
 window = A . G.window @ws . unA
 

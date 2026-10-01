@@ -54,6 +54,15 @@ test = testGroup "Ranked" $
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
       rank_2 = assertEqual "2" 2 (rank a2)
+      -- A rank past maxBound fails where it is read, and convertE to it
+      -- returns Left.
+      rank_3 = do
+        assertThrowsIn "3" "Shape"
+                       (fromList [5] [1 .. 5] :: Array 18446744073709551617 Int)
+        assertEqual "convertE"
+          (Left "convert: rank mismatch ([5],18446744073709551617)")
+          (() <$ (convertE (D.fromList [5] [1 .. 5 :: Int])
+                    :: Either String (Array 18446744073709551617 Int)))
       -- maximumA and minimumA fail on an empty array.
       maximumA_empty = do
         assertThrowsIn "max" "maximumA"
@@ -517,6 +526,7 @@ test = testGroup "Ranked" $
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
         , testCase "rank_2" rank_2
+        , testCase "rank_3" rank_3
         , testCase "maximumA_empty" maximumA_empty
         , testCase "index_1" index_1
         , testCase "index_2" index_2
