@@ -86,7 +86,16 @@ test = testGroup "DynamicU" $
       mapA_2 = assertEqual "1" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
+      -- The zips of empty views over vectors of one element, here of 1 and 0,
+      -- leave the elements alone, which lie outside the views.
+      zipWithA_4 = assertEqual "4" [] (toList (zipWithA quot one zero))
+        where one = constant [0] 1
+              zero = constant [0] (0 :: Int)
       zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
+      zipWith3A_3 = assertEqual "3" [] (toList (zipWith3A f3 one zero zero))
+        where f3 x y z = x `quot` (y + z)
+              one = constant [0] 1
+              zero = constant [0] (0 :: Int)
       pad_1 = assertEqual "1" (fromList [5,10] [9,9,9,9,9,9,9,9,9,9,
                                                 9,9,9,1,2,3,9,9,9,9,
                                                 9,9,9,4,5,6,9,9,9,9,
@@ -291,7 +300,9 @@ test = testGroup "DynamicU" $
         , testCase "mapA_2" mapA_2
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
+        , testCase "zipWithA_4" zipWithA_4
         , testCase "zipWith3A_1" zipWith3A_1
+        , testCase "zipWith3A_3" zipWith3A_3
         , testCase "pad_1" pad_1
         , testCase "pad_2" pad_2
         , testCase "transpose_1" transpose_1
