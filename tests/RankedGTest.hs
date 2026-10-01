@@ -215,8 +215,8 @@ opRank _ (Raw sh _ _ _ _) = Just (length sh)
 opRank n _ = Just n
 
 -- An operation invalid on a random view, done by Ranked at the rank of the
--- view and the rank opRank gives, fails as soon as its result is evaluated,
--- with an error of the function opName names.
+-- view and the rank opRank gives, fails as Dynamic's does, and as soon as
+-- its result is evaluated.
 prop_badOps :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
                View -> Property
 prop_badOps v =
@@ -227,7 +227,10 @@ prop_badOps v =
         Just r ->
           withRank (DG.rank x) $ \ (_ :: Proxy n) ->
           withRank r $ \ (_ :: Proxy n') ->
-          failsIn (opName op) (applyOpR @n @n' op (toR x))
+          let y = applyOpR @n @n' op (toR x)
+              -- The failure is checked first, as an array returned in its place
+              -- could have too many elements to compare.
+          in  failsIn (opName op) y .&&. sameAs (obs y) (obsD (applyOpG op x))
 
 -- The rank of a view.
 rankOf :: View -> Int
@@ -340,10 +343,9 @@ prop_fromVector =
   let r = RG.fromVector sh vec :: RG.Array n v a
       fails msg sh' v' = failsWith ("fromVector: " ++ msg)
                                    (RG.fromVector sh' v' :: RG.Array n v a)
-      wrongSize ys = fails ("size mismatch " ++ show (product sh, length ys))
+      wrongSize ys = fails ("size mismatch " ++ show (sh, length ys))
                            sh (I.vFromList ys)
   in  obs r === (sh, xs) .&&. obs (RG.force r) === (sh, xs)
       .&&. conjoin (map wrongSize (wrongLengths xs))
-      .&&. fails ("rank mismatch " ++ show (length sh + 1, length sh))
-                 (1 : sh) vec
+      .&&. fails ("rank mismatch " ++ show (1 : sh, length sh)) (1 : sh) vec
       .&&. fails ("bad shape " ++ show (-1 : sh)) (-1 : sh) vec

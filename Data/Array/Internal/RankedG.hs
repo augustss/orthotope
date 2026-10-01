@@ -119,7 +119,8 @@ rank (A _ _) = valueOf @n
 -- O(1) time.
 {-# INLINE index #-}
 index :: forall n v a . HasCallStack => Array (1+n) v a -> Int -> Array n v a
-index (A (s:ss) t) i | i < 0 || i >= s = error $ "index: out of bounds " ++ show (i, s)
+index (A (s:ss) t) i | i < 0 || i >= s =
+                         error $ "index: out of bounds " ++ show (i, s:ss)
                      | otherwise = A ss $ indexT t i
 index (A [] _) _ = error "index: violated contract: rank 0"
 
@@ -144,8 +145,10 @@ toVector (A sh t) = toVectorT sh t
 fromList :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
             ShapeL -> [a] -> Array n v a
 fromList ss vs | badShape ss = error $ "fromList: bad shape " ++ show ss
-               | n /= l = error $ "fromList: size mismatch " ++ show (n, l)
-               | length ss /= valueOf @n = error $ "fromList: rank mismatch " ++ show (length ss, valueOf @n :: Int)
+               | n /= l = error $ "fromList: size mismatch " ++ show (ss, l)
+               | length ss /= valueOf @n =
+                   error $ "fromList: rank mismatch "
+                           ++ show (ss, valueOf @n :: Int)
                | otherwise = A ss $ T st 0 $ vFromListN l vs
   where n : st = getStridesT ss
         l = length vs
@@ -158,8 +161,10 @@ fromList ss vs | badShape ss = error $ "fromList: bad shape " ++ show ss
 fromVector :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
               ShapeL -> v a -> Array n v a
 fromVector ss v | badShape ss = error $ "fromVector: bad shape " ++ show ss
-                | n /= l = error $ "fromVector: size mismatch " ++ show (n, l)
-                | length ss /= valueOf @n = error $ "fromVector: rank mismatch " ++ show (length ss, valueOf @n :: Int)
+                | n /= l = error $ "fromVector: size mismatch " ++ show (ss, l)
+                | length ss /= valueOf @n =
+                    error $ "fromVector: rank mismatch "
+                            ++ show (ss, valueOf @n :: Int)
                 | otherwise = A ss $ T st 0 v
   where n : st = getStridesT ss
         l = vLength v
@@ -198,7 +203,8 @@ reshape :: forall n' n v a .
 reshape sh (A sh' t@(T ost oo v))
   | badShape sh = error $ "reshape: bad shape " ++ show sh
   | n /= n' = error $ "reshape: size mismatch " ++ show (sh, sh')
-  | length sh /= valueOf @n' = error $ "reshape: rank mismatch " ++ show (length sh, valueOf @n' :: Int)
+  | length sh /= valueOf @n' =
+      error $ "reshape: rank mismatch " ++ show (sh, valueOf @n' :: Int)
   | vLength v == 1 = A sh $ T (map (const 0) sh) 0 v  -- Fast special case for singleton vector
   | Just nst <- simpleReshape ost sh' sh = A sh $ T nst oo v
   | otherwise = A sh $ T st 0 $ toVectorT sh' t
@@ -227,7 +233,8 @@ stretchOuter s (A (1:sh) vs)
   | badShape (s:sh) = error $ "stretchOuter: bad shape " ++ show (s:sh)
   | otherwise =
       A (s:sh) $ stretchT (True : map (const False) (strides vs)) vs
-stretchOuter _ _ = error "stretchOuter: needs outermost dimension of size 1"
+stretchOuter _ (A sh _) =
+  error $ "stretchOuter: needs outermost dimension of size 1 " ++ show sh
 
 -- | Convert a value to a scalar (rank 0) array.
 -- O(1) time.
@@ -246,8 +253,9 @@ unScalar (A _ t) = unScalarT t
 {-# INLINE constant #-}
 constant :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
             ShapeL -> a -> Array n v a
-constant sh | badShape sh = error $ "constant: bad shape: " ++ show sh
-            | length sh /= valueOf @n = error "constant: rank mismatch"
+constant sh | badShape sh = error $ "constant: bad shape " ++ show sh
+            | length sh /= valueOf @n =
+                error $ "constant: rank mismatch " ++ show (sh, valueOf @n :: Int)
             | otherwise = A sh . constantT sh
 
 -- | Map over the array elements.
@@ -287,8 +295,7 @@ zipWith3A f (A s t) (A s' t') (A s'' t'') | s == s' && s == s'' = A s (zipWith3T
 pad :: forall n a v . (HasCallStack, Vector v, VecElem v a) =>
        [(Int, Int)] -> a -> Array n v a -> Array n v a
 pad aps v a@(A ash at) | length aps > length ash =
-                           error $ "pad: rank mismatch "
-                                   ++ show (length aps, length ash)
+                           error $ "pad: rank mismatch " ++ show (aps, ash)
                        | any (\ (l, h) -> l < 0 || h < 0) aps =
                            error $ "pad: negative padding " ++ show aps
                        | all (== (0, 0)) aps =
@@ -304,7 +311,8 @@ pad aps v a@(A ash at) | length aps > length ash =
 {-# INLINE transpose #-}
 transpose :: forall n v a . (HasCallStack, KnownNat n) =>
             [Int] -> Array n v a -> Array n v a
-transpose is (A sh t) | l > n = error "transpose: rank exceeded"
+transpose is (A sh t) | l > n =
+                          error $ "transpose: rank exceeded " ++ show (is, sh)
                       | sort is /= [0 .. l-1] =
                           error $ "transpose: not a permutation: " ++ show is
                       | otherwise = A (permute is' sh) (transposeT is' t)
@@ -325,7 +333,7 @@ append a@(A (sa:sh) _) b@(A (sb:sh') _)
   | sh == sh', sa == 0 = b  -- nothing to append to: the other array itself
   | sh == sh', sb == 0 = a
   | sh == sh' = fromVector (sa+sb : sh) (vAppend (toVector a) (toVector b))
-append _ _ = error "append: bad shape"
+append a b = error $ "append: bad shape " ++ show (shapeL a, shapeL b)
 
 -- | Concatenate a number of arrays into a single array.
 -- Fails if the list is empty, an array has rank 0 or any but the outer
@@ -338,7 +346,7 @@ concatOuter :: forall n v a .
                (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
                [Array n v a] -> Array n v a
 concatOuter [] = error "concatOuter: empty list"
-concatOuter as | any null shs = error "concatOuter: rank 0 array"
+concatOuter as | any null shs = error $ "concatOuter: rank 0 array " ++ show shs
                | [a] <- as = a  -- one array: the array itself
                | not $ allSame $ map tail shs =
                  error $ "concatOuter: non-conforming inner dimensions: " ++ show shs
@@ -361,7 +369,8 @@ ravel aa =
   case toList aa of
     [] -> error "ravel: empty array"
     [A sh t] -> A (1 : sh) (insertUnitsT 0 1 t)  -- one array: a view of it
-    as | not $ allSame shs -> error $ "ravel: non-conforming inner dimensions: " ++ show shs
+    as | s : _ <- filter (/= sh) shs ->
+           error $ "ravel: non-conforming inner dimensions: " ++ show [sh, s]
        | otherwise -> fromVector sh' $ vConcat $ map toVector as
       where shs@(sh:_) = map shapeL as
             sh' = length as : sh
@@ -389,12 +398,14 @@ unravel = rerank @1 scalar
 {-# INLINE window #-}
 window :: forall n' n v a . (HasCallStack, KnownNat n, KnownNat n') =>
           [Int] -> Array n v a -> Array n' v a
-window aws _ | valueOf @n' /= length aws + valueOf @n = error $ "window: rank mismatch " ++ show (valueOf @n' :: Int, length aws, valueOf @n :: Int)
+window aws a | valueOf @n' /= length aws + valueOf @n =
+                 error $ "window: rank mismatch "
+                         ++ show (aws, shapeL a, valueOf @n' :: Int)
 window aws (A ash (T ss o v))
   | length aws > length ash =
       error $ "window: rank mismatch " ++ show (aws, ash)
-  | (w, s) : _ <- filter (\ (w, s) -> w < 0 || w > s) (zip aws ash) =
-      error $ "window: bad window size " ++ show (w, s)
+  | any (\ (w, s) -> w < 0 || w > s) (zip aws ash) =
+      error $ "window: bad window size " ++ show (aws, ash)
   | otherwise = A rsh (T (ss' ++ ss) o v)
   where rsh = zipWith (\ w s -> s - w + 1) aws ash
               ++ aws ++ drop (length aws) ash
@@ -439,8 +450,7 @@ rotate :: forall d p v a.
           ) =>
           Int -> Array (p + d) v a -> Array (p + d + 1) v a
 rotate k a@(A sh at)
-  | k < 0 = error $ "rotate: dimension out of range or negative count "
-                    ++ show (d, k, length sh)
+  | badShape sh' = error $ "rotate: bad shape " ++ show sh'
   | 0 `elem` sh' = A sh' $ emptyT sh'  -- no elements
   | k == 1 = A sh' (insertUnitsT d 1 at)  -- one rotation: a view of the array
   -- Along a dimension of stride 0 every rotation equals the array, so the
@@ -476,9 +486,12 @@ rotate k a@(A sh at)
 slice :: (HasCallStack) => [(Int, Int)] -> Array n v a -> Array n v a
 slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
   where (o, rsh) = slc asl ash ats
-        slc ((k,n):sl) (s:sh) (t:ts) | k < 0 || n < 0 || n > s - k = error "slice: out of bounds"
+        slc ((k,n):sl) (s:sh) (t:ts) | k < 0 || n < 0 || n > s - k =
+                                         error $ "slice: out of bounds "
+                                                 ++ show (asl, ash)
                                      | otherwise = (i + k*t, n:ns) where (i, ns) = slc sl sh ts
-        slc (_:_) [] _ = error "slice: slice list too long"
+        slc (_:_) [] _ =
+          error $ "slice: slice list too long " ++ show (asl, ash)
         slc [] sh _ = (ao, sh)
         slc _ _ _ =
           error "slice: violated contract: not one stride per dimension"
@@ -516,8 +529,8 @@ ravelOuter :: (HasCallStack, Vector v, VecElem v a, KnownNat m) =>
               String -> ShapeL -> [Array n v a] -> Array m v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
 ravelOuter name osh as
-  | not $ allSame shs =
-      error $ name ++ ": non-conforming inner dimensions: " ++ show shs
+  | s : _ <- filter (/= sh) shs =
+      error $ name ++ ": non-conforming inner dimensions: " ++ show [sh, s]
   | otherwise = fromVector sh' $ vConcat $ map toVector as
   where shs@(sh:_) = map shapeL as
         sh' = osh ++ sh
@@ -538,7 +551,9 @@ rerank2 :: forall n i o v a b c .
            (HasCallStack, Vector v, VecElem v c,
             KnownNat n, KnownNat o, KnownNat (n+o)) =>
            (Array i v a -> Array i v b -> Array o v c) -> Array (n+i) v a -> Array (n+i) v b -> Array (n+o) v c
-rerank2 f (A sha ta) (A shb tb) | take n sha /= take n shb = error "rerank2: shape mismatch"
+rerank2 f (A sha ta) (A shb tb) | osh /= osh' =
+                                  error $ "rerank2: shape mismatch "
+                                          ++ show (osh, osh')
                                 | valueOf @o == (0 :: Int), 0 `elem` osh =
                                   A osh $ emptyT osh
                                 | all (== 1) osh, [sa] <- subArraysT osh ta,
@@ -553,7 +568,7 @@ rerank2 f (A sha ta) (A shb tb) | take n sha /= take n shb = error "rerank2: sha
           (subArraysT osh ta)
           (subArraysT osh tb)
   where (osh, isha) = splitAt n sha
-        ishb = drop n shb
+        (osh', ishb) = splitAt n shb
         n = valueOf @n
 
 -- | Reverse the given dimensions, with the outermost being dimension 0.
@@ -562,7 +577,8 @@ rerank2 f (A sha ta) (A shb tb) | take n sha /= take n shb = error "rerank2: sha
 {-# INLINE rev #-}
 rev :: (HasCallStack) => [Int] -> Array n v a -> Array n v a
 rev rs (A sh t) | all (\ r -> r >= 0 && r < n) rs = A sh (reverseT rs sh t)
-                | otherwise = error "rev: bad reverse dimension"
+                | otherwise =
+                    error $ "rev: bad reverse dimension " ++ show (rs, sh)
   where n = length sh
 
 -- | Reduce all elements of an array into a rank 0 array.
@@ -613,7 +629,7 @@ productA (A sh t) = productT sh t
 maximumA :: forall r v a . (HasCallStack, Vector v, VecElem v a, Ord a) =>
             Array r v a -> a
 maximumA a@(A sh t) | size a > 0 = maximumT sh t
-                    | otherwise  = error "maximumA: empty array"
+                    | otherwise  = error $ "maximumA: empty array " ++ show sh
 
 -- | Minimum of all elements.
 -- Fails if the array is empty.
@@ -621,7 +637,7 @@ maximumA a@(A sh t) | size a > 0 = maximumT sh t
 minimumA :: forall r v a . (HasCallStack, Vector v, VecElem v a, Ord a) =>
             Array r v a -> a
 minimumA a@(A sh t) | size a > 0 = minimumT sh t
-                    | otherwise  = error "minimumA: empty array"
+                    | otherwise  = error $ "minimumA: empty array " ++ show sh
 
 -- | Test if the predicate holds for any element.
 {-# INLINE anyA #-}
@@ -646,12 +662,16 @@ broadcast :: forall r' r v a .
              (HasCallStack, KnownNat r') =>
              [Int] -> ShapeL -> Array r v a -> Array r' v a
 broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
-                              error "broadcast: bad dimension"
+                              error $ "broadcast: bad dimension index "
+                                      ++ show (ash, ds, sh)
                           | not (strictlyAscending ds) =
-                              error "broadcast: unordered dimensions"
+                              error $ "broadcast: unordered dimensions "
+                                      ++ show (ash, ds, sh)
                           | badShape sh =
                               error $ "broadcast: bad shape " ++ show sh
-                          | length sh /= r = error "broadcast: wrong rank"
+                          | length sh /= r =
+                              error $ "broadcast: rank mismatch "
+                                      ++ show (sh, r)
                           | permute ds sh /= ash =
                               error $ "broadcast: shape mismatch "
                                       ++ show (ash, ds, sh)
@@ -666,7 +686,8 @@ generate :: forall n v a .
             (HasCallStack, KnownNat n, Vector v, VecElem v a) =>
             ShapeL -> ([Int] -> a) -> Array n v a
 generate sh | badShape sh = error $ "generate: bad shape " ++ show sh
-            | length sh /= valueOf @n = error $ "generate: rank mismatch " ++ show (length sh, valueOf @n :: Int)
+            | length sh /= valueOf @n =
+                error $ "generate: rank mismatch " ++ show (sh, valueOf @n :: Int)
             | otherwise = A sh . generateT sh
 
 -- | Iterate a function n times.

@@ -27,7 +27,8 @@ import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
 import Test.QuickCheck (Property, (.&&.), (===))
 import Views
-  (Owns (..), View, assertThrowsIn, forAllView, testPropertyN, valuesG)
+  (Owns (..), View, assertThrowsIn, assertThrowsWith, forAllView, testPropertyN,
+   valuesG)
 
 test :: Test
 test = testGroup "DynamicU" $
@@ -47,7 +48,8 @@ test = testGroup "DynamicU" $
       index_1 = assertEqual "1" (fromList [3] [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [2] [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [] [4]) (a2 `index` 0 `index` 1)
-      index_4 = assertThrowsIn "<0" "index" (index a1 (-1))
+      index_4 = assertThrowsWith "<0" "index: out of bounds (-1,[2,3])"
+                                 (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
       -- index need not know that the elements are Unboxed.  Compiling the
       -- signature below is the check; the comparison only uses the binding.

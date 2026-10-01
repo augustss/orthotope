@@ -71,7 +71,8 @@ test = testGroup "Dynamic" $
       index_1 = assertEqual "1" (fromList [3] [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [2] [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [] [4]) (a2 `index` 0 `index` 1)
-      index_4 = assertThrowsIn "<0" "index" (index a1 (-1))
+      index_4 = assertThrowsWith "<0" "index: out of bounds (-1,[2,3])"
+                                 (index a1 (-1))
       index_5 = assertThrowsIn ">" "index" (index a1 2)
       toList_1 = assertEqual "1" [1,2,3,4,5,6] (toList a1)
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
@@ -115,11 +116,18 @@ test = testGroup "Dynamic" $
       a3, a4 :: Array Int
       a3 = fromList [1] [5]
       a4 = fromList [] [5]
+      -- reshape to a shape of another size fails.
+      reshape_3 = assertThrowsWith "3" "reshape: size mismatch ([5],[2,3])"
+                    (reshape [5] (fromList [2, 3] [1 .. 6 :: Int]))
       stretch_1 = assertEqual "1" (fromList [3] [5,5,5]) (stretch [3] a3)
       stretch_2 = assertEqual "2" (fromList [2,2,3,2] [1,1,2,2,3,3,4,4,5,5,6,6,1,1,2,2,3,3,4,4,5,5,6,6])
                                   (stretch [2,2,3,2] $ reshape [1,2,3,1] a1)
       stretch_3 = assertThrowsIn "3" "stretch" (stretch [1,2] a3)
       stretch_4 = assertThrowsIn "4" "stretch" (stretch [4,3] a1)
+      stretchOuter_1 =
+        assertThrowsWith "1"
+          "stretchOuter: needs outermost dimension of size 1 [2,3]"
+          (stretchOuter 3 a1)
       scalar_1 = assertEqual "1" a4 (scalar 5)
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
       unScalar_2 = assertThrowsIn "2" "unScalar" (unScalar a3)
@@ -265,10 +273,15 @@ test = testGroup "Dynamic" $
       concatOuter_1 = assertEqual "1" (fromList [6,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                       (concatOuter [a1, concatOuter [a1,a1]])
       concatOuter_2 = assertThrowsIn "2" "concatOuter" (concatOuter [a1, a2])
+      concatOuter_4 = assertThrowsWith "4" "concatOuter: empty list"
+                                       (concatOuter ([] :: [Array Int]))
       ravel_1 = assertEqual "1" (fromList [3,2,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                 (ravel $ fromList [3] [a1,a1,a1])
       ravel_2 = assertThrowsIn "2" "ravel"
                                (ravel $ fromList [2] [a1, concatOuter [a1,a1]])
+      ravel_3 = assertThrowsWith "3"
+                  "ravel: outermost array does not have rank 1 [2,1]"
+                  (ravel $ fromList [2,1] [a1, a1])
       unravel_1 = assertEqual "1" [a1,a1,a1]
                                   (toList $ unravel $ ravel $ fromList [3] [a1,a1,a1])
       -- Of an empty outer dimension, an empty array of arrays.
@@ -383,6 +396,17 @@ test = testGroup "Dynamic" $
                                  (vlen (rotate 1 2 (slice [(0,0)] a1)))
       rotate_9 = assertThrowsIn "9" "rotate"
                                 (rotate (-1) 2 $ fromList [3] [1,2,3::Int])
+      -- A negative size or count and too few broadcast dimensions fail at the
+      -- checks of the shape they would make, and an empty outer dimension at
+      -- ravelOuter's check of its list.
+      laterChecks_1 = mapM_ (\ (m, a) -> assertThrowsWith m m a)
+        [ ("stretchOuter: bad shape [-1,2]",
+           stretchOuter (-1) (fromList [1,2] [1,2 :: Int]))
+        , ("rotate: bad shape [-2,3]", rotate 0 (-2) (fromList [3] [1,2,3]))
+        , ("broadcast: shape mismatch ([2,3],[0],[2,3])",
+           broadcast [0] [2,3] (fromList [2,3] [1..6]))
+        , ("rerank: empty outer dimension [0]",
+           rerank 1 id (fromList [0,2] [])) ]
       slice_1 = assertEqual "1" (fromList [2,2,1] [8,12,20,24])
                                 (slice [(0,2),(1,2),(3,1)] a5)
       slice_2 = assertThrowsIn "2" "slice" (slice [(0,0)] a4)
@@ -509,10 +533,12 @@ test = testGroup "Dynamic" $
         , testCase "normalize_2" normalize_2
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2
+        , testCase "reshape_3" reshape_3
         , testCase "stretch_1" stretch_1
         , testCase "stretch_2" stretch_2
         , testCase "stretch_3" stretch_3
         , testCase "stretch_4" stretch_4
+        , testCase "stretchOuter_1" stretchOuter_1
         , testCase "scalar_1" scalar_1
         , testCase "unScalar_1" unScalar_1
         , testCase "unScalar_2" unScalar_2
@@ -544,8 +570,10 @@ test = testGroup "Dynamic" $
         , testCase "append_1" append_1
         , testCase "concatOuter_1" concatOuter_1
         , testCase "concatOuter_2" concatOuter_2
+        , testCase "concatOuter_4" concatOuter_4
         , testCase "ravel_1" ravel_1
         , testCase "ravel_2" ravel_2
+        , testCase "ravel_3" ravel_3
         , testCase "unravel_1" unravel_1
         , testCase "unravel_2" unravel_2
         , testCase "unravel_3" unravel_3
@@ -576,6 +604,7 @@ test = testGroup "Dynamic" $
         , testPropertyN "prop_allSameALazy" prop_allSameALazy
         , testPropertyN "prop_rnf" prop_rnf
         , testPropertyN "prop_convert" prop_convert
+        , testCase "laterChecks_1" laterChecks_1
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
         , testCase "slice_3" slice_3

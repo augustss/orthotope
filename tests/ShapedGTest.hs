@@ -284,7 +284,7 @@ prop_fromVector =
   withShapeP sh $ \ (_ :: Proxy sh) ->
   let s = SG.fromVector vec :: SG.Array sh v a
       wrongSize ys =
-        failsWith ("fromVector: size mismatch " ++ show (product sh, length ys))
+        failsWith ("fromVector: size mismatch " ++ show (sh, length ys))
                   (SG.fromVector (I.vFromList ys) :: SG.Array sh v a)
   in  obs s === (sh, xs) .&&. obs (SG.force s) === (sh, xs)
       .&&. conjoin (map wrongSize (wrongLengths xs))

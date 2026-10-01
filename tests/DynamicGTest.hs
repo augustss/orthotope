@@ -318,8 +318,10 @@ prop_copy v =
           .&&. toList (zipWithA (-) x y) === zipWith (-) l ys
           .&&. toList (zipWithA (-) y x) === zipWith (-) ys l
           .&&. (if null xsh
-                then failsWith "append: bad shape" (append x y)
-                     .&&. failsWith "concatOuter: rank 0 array"
+                then failsWith ("append: bad shape " ++ show (xsh, shapeL y))
+                               (append x y)
+                     .&&. failsWith ("concatOuter: rank 0 array "
+                                     ++ show [xsh, shapeL y, shapeL y])
                                     (concatOuter [x, y, y])
                 else toList (append x y) === l ++ ys
                      .&&. toList (concatOuter [x, y, y]) === l ++ ys ++ ys
@@ -459,7 +461,8 @@ prop_update v =
             === fromList xsh (foldl set l us)
           -- x read again, by index, once the update is evaluated
           .&&. map (at x) (indices xsh) === l
-          .&&. conjoin [ failsWith ("update: index out of bounds: " ++ show [b])
+          .&&. conjoin [ failsWith ("update: index out of bounds: "
+                                    ++ show ([b], xsh))
                                    (update x [(b, 0)])
                        | b <- bads ]
 
@@ -472,7 +475,7 @@ prop_fromVector =
   forAllSliced $ \ sh xs vec ->
   forAll (choose (0, 9)) $ \ n ->
   let wrongSize ys =
-        failsWith ("fromVector: size mismatch " ++ show (product sh, length ys))
+        failsWith ("fromVector: size mismatch " ++ show (sh, length ys))
                   (fromVector sh (I.vFromList ys) :: Array v a)
   in  fromVector sh vec === (fromList sh xs :: Array v a)
       .&&. conjoin (map wrongSize (wrongLengths xs))
@@ -520,14 +523,14 @@ prop_rerank v =
                .&&. toList (rerank2 n (\ a b -> zipWithA (-) a b) y x) === l2)
 
 -- ravel fails on an outer array of none, and on arrays of differing shapes,
--- naming every array's shape.
+-- naming the first one's shape and the first that differs.
 prop_ravel :: forall v a . (I.Vector v, I.VecElem v a, Elem a) =>
               View -> Property
 prop_ravel v =
   let x = mkViewUpTo v :: Array v a
       y = reshape [product (shapeL x), 1] x
       msg = "ravel: non-conforming inner dimensions: "
-        ++ show [shapeL x, shapeL x, shapeL y]
+            ++ show [shapeL x, shapeL y]
   in  failsWith "ravel: empty array"
                 (ravel (fromList [0] [] :: Array V.Vector (Array v a)))
       .&&. (if shapeL x == shapeL y then property True

@@ -61,6 +61,22 @@ class Convert a b where
   convertE = Right . convert
   {-# MINIMAL convert | convertE #-}
 
+-- The check of a conversion to a Shaped array: the shape against the type's.
+shapedE :: Shape sh => Proxy sh -> [Int] -> r -> Either String r
+shapedE p sh r | sh /= sh' = Left $ "convert: shape mismatch "
+                                    ++ show (sh, sh')
+               | otherwise = Right r
+  where sh' = shapeP p
+
+-- The check of a conversion to a Ranked array: the shape's rank against the
+-- type's.
+rankedE :: forall n r . KnownNat n => Proxy n -> [Int] -> r -> Either String r
+rankedE _ sh r
+  | length sh /= n =
+      Left $ "convert: rank mismatch " ++ show (sh, n)
+  | otherwise = Right r
+  where n = I.valueOf @n
+
 -- We write these instances like "instance (a ~ b) => Convert (X a) (Y b)" so
 -- that instance resolution will commit to them as soon as it knows the array
 -- types, and then introduce an equality constraint on the element types.  This
@@ -151,9 +167,7 @@ instance (a ~ b) => Convert (R.Array n a) (D.Array b) where
   convert (R.A (RG.A sh t)) = D.A (DG.A sh t)
 
 instance (a ~ b, KnownNat n) => Convert (D.Array a) (R.Array n b) where
-  convertE (D.A (DG.A sh t)) | length sh /= I.valueOf @n =
-                                 Left "convert: rank mismatch"
-                             | otherwise = Right $ R.A (RG.A sh t)
+  convertE (D.A (DG.A sh t)) = rankedE (Proxy :: Proxy n) sh $ R.A (RG.A sh t)
 
 instance (a ~ b, S.Shape sh) => Convert (S.Array sh a) (D.Array b) where
   convert (S.A a@(SG.A t)) = D.A (DG.A (SG.shapeL a) t)
@@ -162,30 +176,21 @@ instance (a ~ b, S.Rank sh ~ n, S.Shape sh) => Convert (S.Array sh a) (R.Array n
   convert (S.A a@(SG.A t)) = R.A (RG.A (SG.shapeL a) t)
 
 instance (a ~ b, S.Shape sh) => Convert (D.Array a) (S.Array sh b) where
-  convertE (D.A (DG.A sh t)) | sh == shapeP (Proxy :: Proxy sh) = Right $ S.A (SG.A t)
-  convertE _ = Left "convert: shape mismatch"
+  convertE (D.A (DG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ S.A (SG.A t)
 
 instance (a ~ b, S.Rank sh ~ n, S.Shape sh) => Convert (R.Array n a) (S.Array sh b) where
-  convertE (R.A (RG.A sh t)) | sh == shapeP (Proxy :: Proxy sh) = Right $ S.A (SG.A t)
-  convertE _ = Left "convert: shape mismatch"
+  convertE (R.A (RG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ S.A (SG.A t)
 
 ------
 
 instance (a ~ b, KnownNat n) => Convert (DS.Array a) (RS.Array n b) where
-  convertE (DS.A (DG.A sh t)) | length sh /= I.valueOf @n =
-                                  Left "convert: rank mismatch"
-                              | otherwise = Right $ RS.A (RG.A sh t)
+  convertE (DS.A (DG.A sh t)) = rankedE (Proxy :: Proxy n) sh $ RS.A (RG.A sh t)
 
 instance (a ~ b, SS.Rank sh ~ n, SS.Shape sh) => Convert (RS.Array n a) (SS.Array sh b) where
-  convertE (RS.A (RG.A sh t)) | sh == shapeP (Proxy :: Proxy sh) = Right $ SS.A (SG.A t)
-  convertE _ = Left "convert: shape mismatch"
+  convertE (RS.A (RG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ SS.A (SG.A t)
 
 instance (a ~ b, SS.Shape sh) => Convert (DS.Array a) (SS.Array sh b) where
-  convertE (DS.A (DG.A sh t)) | sh == sh' = Right $ SS.A (SG.A t)
-                              | otherwise =
-                                  Left $ "convert: shape mismatch: "
-                                         ++ show (sh, sh')
-                              where sh' = shapeP (Proxy :: Proxy sh)
+  convertE (DS.A (DG.A sh t)) = shapedE (Proxy :: Proxy sh) sh $ SS.A (SG.A t)
 
 instance (a ~ b, SS.Shape sh) => Convert (SS.Array sh a) (DS.Array b) where
   convert (SS.A a@(SG.A t)) = DS.A (DG.A (SG.shapeL a) t)
