@@ -197,9 +197,26 @@ rnfViewT sh t@(T ss _ v) = rnf ss `seq` case readRangeT sh t of
 -- | The shape of an array is a list of its dimensions.
 type ShapeL = [Int]
 
--- A shape with a negative extent.
+-- A shape with a negative extent, or with more elements than an Int counts.
+-- After an extent of 0 only a negative one makes the shape bad,
+-- and after the size passes maxBound so does the lack of a 0 to follow.
 badShape :: ShapeL -> Bool
-badShape = any (< 0)
+badShape = go 1
+  where go !_ [] = False
+        go !n (s : ss) | s < 0 = True
+                       | s == 0 = any (< 0) ss
+                       | n > maxBound `quot` s = any (< 0) ss || 0 `notElem` ss
+                       | otherwise = go (n * s) ss
+
+-- The sum of non-negative extents, or -1 where it is past 'maxBound', where
+-- an extent made by adding them would wrap.
+sumExtents :: [Int] -> Int
+sumExtents ss =
+  foldr (\ s k !n -> if n > maxBound - s then -1 else k (n + s)) id ss 0
+
+-- Whether non-negative extents sum past 'maxBound'.
+sumOverflows :: [Int] -> Bool
+sumOverflows ss = sumExtents ss < 0
 
 -- Compare two arrays of the shapes given, element by element, stopping at
 -- the first element that differs.  Two views of one shape and the same strides

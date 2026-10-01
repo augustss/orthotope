@@ -291,6 +291,11 @@ pad aps v a@(A ash at) | length aps > length ash =
                            error $ "pad: rank mismatch " ++ show (aps, ash)
                        | any (\ (l, h) -> l < 0 || h < 0) aps =
                            error $ "pad: negative padding " ++ show aps
+                       | or (zipWith (\ (l, h) s -> sumOverflows [l, s, h])
+                                     aps ash) =
+                           error $ "pad: padding past maxBound "
+                                   ++ show (aps, ash)
+                       | badShape sh = error $ "pad: bad shape " ++ show sh
                        | all (== (0, 0)) aps =
                            a  -- no padding: the array itself
                        | otherwise = A sh (padT v aps ash at)
@@ -322,7 +327,9 @@ append :: (HasCallStack, Vector v, VecElem v a) => Array v a -> Array v a -> Arr
 append a@(A (sa:sh) _) b@(A (sb:sh') _)
   | sh == sh', sa == 0 = b  -- nothing to append to: the other array itself
   | sh == sh', sb == 0 = a
-  | sh == sh' = fromVector (sa+sb : sh) (vAppend (toVector a) (toVector b))
+  -- An outer extent summing past maxBound is negative, which badShape sees.
+  | sh == sh', let rsh = sa + sb : sh, not (badShape rsh) =
+      fromVector rsh (vAppend (toVector a) (toVector b))
 append a b = error $ "append: bad shape " ++ show (shapeL a, shapeL b)
 
 -- | Concatenate a number of arrays into a single array.
@@ -338,9 +345,14 @@ concatOuter as | any null shs = error $ "concatOuter: rank 0 array " ++ show shs
                | [a] <- as = a  -- one array: the array itself
                | not $ allSame $ map tail shs =
                  error $ "concatOuter: non-conforming inner dimensions: " ++ show shs
+               | n < 0 =
+                 error $ "concatOuter: outer extents summing past maxBound: "
+                         ++ show (map head shs)
+               | badShape sh' = error $ "concatOuter: bad shape " ++ show sh'
                | otherwise = fromVector sh' $ vConcat $ map toVector as
   where shs@(sh:_) = map shapeL as
-        sh' = sum (map head shs) : tail sh
+        n = sumExtents (map head shs)
+        sh' = n : tail sh
 
 -- | Turn a rank-1 array of arrays into a single array by making the outer array into the outermost
 -- dimension of the result array.  All the arrays must have the same shape,
@@ -359,7 +371,8 @@ ravel aa | rank aa /= 1 =
   case toList aa of
     [] -> error "ravel: empty array"
     [A sh t] -> A (1 : sh) (insertUnitsT 0 1 t)  -- one array: a view of it
-    as | s : _ <- filter (/= sh) shs ->
+    as | badShape sh' -> error $ "ravel: bad shape " ++ show sh'
+       | s : _ <- filter (/= sh) shs ->
            error $ "ravel: non-conforming inner dimensions: " ++ show [sh, s]
        | otherwise -> fromVector sh' $ vConcat $ map toVector as
       where shs@(sh:_) = map shapeL as
@@ -390,16 +403,25 @@ unravel a = rerank 1 scalar a
 -- @wa `index` i1 ... `index` ik == slice [(i1,w1),...,(ik,wk)] a@.
 {-# INLINE window #-}
 window :: HasCallStack => [Int] -> Array v a -> Array v a
+-- The window list is checked before the shape is built, so that the shape a
+-- message shows holds no error of its own; a window of 0 over an extent of
+-- maxBound makes one past it, which the message shows as an Integer.
 window aws (A ash (T ss o v))
   | length aws > length ash =
       error $ "window: rank mismatch " ++ show (aws, ash)
   | any (\ (w, s) -> w < 0 || w > s) (zip aws ash) =
       error $ "window: bad window size " ++ show (aws, ash)
+  | badShape rsh =
+      error $ "window: bad shape " ++ show rshI
   | otherwise = A rsh (T (ss' ++ ss) o v)
   where rsh = zipWith (\ w s -> s - w + 1) aws ash
               ++ aws ++ drop (length aws) ash
+        rshI = zipWith (\ w s -> toInteger s - toInteger w + 1) aws ash
+               ++ map toInteger (aws ++ drop (length aws) ash)
         ss' = zipWith const ss aws
 
+-- The shape is forced here, not checked with 'badShape' as window's is:
+-- its extents, each s / t rounded up, never pass the array's.
 -- | Stride the outermost dimensions.
 -- E.g., if the array shape is @[10,12,8]@ and the strides are
 -- @[2,2]@ then the resulting shape will be @[5,6,8]@.
@@ -422,7 +444,8 @@ stride ats (A ash (T ss o v)) = length rsh `seq`  -- check now
 -- | Rotate the array k times along the d'th dimension.
 -- E.g., if the array shape is @[2, 3, 2]@, d is 1, and k is 4,
 -- the resulting shape will be @[2, 4, 3, 2]@.
--- Fails if d is not a dimension of the array or k is negative.
+-- Fails if d is not a dimension of the array or k is negative, and may fail
+-- if the result has more than half of 'maxBound' elements.
 -- With k = 1, or along a dimension the array broadcasts, the result is a view
 -- of the array, sharing its vector; 'force' copies it out.
 {-# INLINE rotate #-}
@@ -433,6 +456,7 @@ rotate d k a@(A sh at)
   | badShape sh' = error $ "rotate: bad shape " ++ show sh'
   | 0 `elem` sh' = A sh' $ emptyT sh'  -- no elements
   | k == 1 = A sh' (insertUnitsT d 1 at)  -- one rotation: a view of the array
+  | tooMany = error $ "rotate: count too large " ++ show (d, k, sh)
   -- Along a dimension of stride 0 every rotation equals the array, so the
   -- result is a view, as with k = 1.
   | 0 : _ <- drop d (strides at) = A sh' (insertUnitsT d 1 at)
@@ -442,19 +466,25 @@ rotate d k a@(A sh at)
  where
   (osh, ish) = splitAt d sh
   sh' = osh ++ k : ish
+  -- Whether f's c copies of a subarray hold more than maxBound elements: they
+  -- hold fewer than twice the k * n of its rotations, so that happens only
+  -- where those pass half of maxBound.  Tested without overflow: at the guard
+  -- k >= 2 and h, n >= 1, so c is k + 1 + (k - 2) `quot` h.
+  tooMany = let h = head ish
+                n = product ish
+                q = (k - 2) `quot` h
+            in  k > maxBound - 1 - q || k + 1 + q > maxBound `quot` n
   f arr = let h:t = shapeL arr
               m = product t
               n = h * m
               -- copies to fit k windows n + m apart
               c = k + (k + h - 2) `quot` h
-          in reshape (k:h:t)
-             . rev [0]
-             . slice [(0, k)]
-             . stride [n + m]
-             . window [n]
-             . reshape [c * n]
-             . stretchOuter c
-             . reshape (1:h:t) $ arr
+          -- The k windows as one view: window [n] would first view all
+          -- c * n - n + 1 of them, a view whose size can pass maxBound.
+          in case reshape [c * n] (stretchOuter c (reshape (1:h:t) arr)) of
+               A _ (T ss o v) ->
+                 reshape (k:h:t) $
+                 rev [0] $ A [k, n] (T (map (* (n + m)) ss ++ ss) o v)
 
 -- | Extract a slice of an array.
 -- The first argument is a list of (offset, length) pairs.
@@ -503,6 +533,7 @@ ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
               String -> ShapeL -> [Array v a] -> Array v a
 ravelOuter name osh [] = error $ name ++ ": empty outer dimension " ++ show osh
 ravelOuter name osh as
+  | badShape sh' = error $ name ++ ": bad shape " ++ show sh'
   | s : _ <- filter (/= sh) shs =
       error $ name ++ ": non-conforming inner dimensions: " ++ show [sh, s]
   | otherwise = fromVector sh' $ vConcat $ map toVector as

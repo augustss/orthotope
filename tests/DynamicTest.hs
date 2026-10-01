@@ -159,6 +159,41 @@ test = testGroup "Dynamic" $
       badShape_2 = assertEqual "read" Nothing
                      (readMaybe "fromList [-2,-3] [1,2,3,4,5,6]"
                         :: Maybe (Array Int))
+      -- Nor more elements than an Int counts.
+      badShape_3 = do
+        mapM_ (\ (f, a) -> assertThrowsIn f f a)
+          [ ("fromList", fromList [4, h] [] :: Array Int)
+          , ("fromVector", fromVector [4, h] V.empty)
+          , ("reshape", reshape [4, h] (fromList [0] []))
+          , ("constant", constant [4, h] 1)
+          , ("generate", generate [4, h] (const 0))
+          , ("stretch", stretch [4, h + 1]
+                                (reshape [4,1] (fromList [4] [1..4])))
+          , ("stretchOuter", stretchOuter h
+                                          (reshape [1,4] (fromList [4] [1..4])))
+          , ("broadcast", broadcast [1] [4, h] (constant [h] 0))
+          , ("pad", pad [(h, 0)] 0 (fromList [4,4] [1..16]))
+          , ("window", window [4] (stretch [h] (fromList [1] [1]))) ]
+        assertEqual "read" Nothing
+          (readMaybe ("fromList " ++ show [4, h] ++ " []") :: Maybe (Array Int))
+        where h = maxBound `quot` 2 + 1
+      -- Nor a result of more, of arrays broadcast to fewer: the error names
+      -- the operation.
+      badShape_4 = mapM_ (\ (f, a) -> assertThrowsIn f f a)
+        [ ("append", append c c)
+        , ("concatOuter", concatOuter [c, c])
+        , ("ravel", ravel (fromList [2] [c, c]))
+        , ("rerank", rerank 1 (\ _ -> c) one2)
+        , ("rerank2", rerank2 1 (\ _ _ -> c) one2 one2) ]
+        where c = constant [2 ^ (61 :: Int), 3] (0 :: Int)
+              one2 = fromList [2] [1, 2 :: Int]
+      -- A size past maxBound fails where no later extent is 0, and passes where
+      -- one is.
+      badShape_5 = do
+        assertEqual "1" [4611686018427387904, 4, 0]
+          (shapeL (fromList [4611686018427387904, 4, 0] [] :: Array Int))
+        assertThrowsIn "2" "fromList"
+                       (fromList [4611686018427387904, 4, 3] [] :: Array Int)
       mapA_1 = assertEqual "1" (fromList [2,3] [2..7]) (mapA succ a1)
       mapA_2 = assertEqual "1" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
       -- mapA maps only the part of the vector a view reads, and a broadcast
@@ -181,6 +216,10 @@ test = testGroup "Dynamic" $
                                                 9,9,9,9,9,9,9,9,9,9])
                               (pad [(1,2),(3,4)] 9 a1)
       pad_2 = assertThrowsIn "2" "pad" (pad [(1,1),(1,1),(1,1)] 0 a1)
+      -- Extents summing past maxBound.
+      pad_3 = assertThrowsIn "3" "pad"
+                             (pad [(maxBound, maxBound)] 0
+                                  (fromList [3] [1,2,3::Int]))
       pad_4 = assertThrowsIn "4" "pad"
                              (pad [(0,0),(1,1)] 0
                                   (fromList [0] [] :: Array Int))
@@ -270,9 +309,18 @@ test = testGroup "Dynamic" $
                                     (transpose [1,0] a5)
       append_1 = assertEqual "1" (fromList [3,3] [1..9])
                                  (append a1 (fromList [1,3] [7,8,9]))
+      -- Extents summing past maxBound.
+      append_2 = assertThrowsIn "2" "append"
+                                (append (constant [maxBound] 0)
+                                        (constant [maxBound] (0::Int)))
       concatOuter_1 = assertEqual "1" (fromList [6,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                       (concatOuter [a1, concatOuter [a1,a1]])
       concatOuter_2 = assertThrowsIn "2" "concatOuter" (concatOuter [a1, a2])
+      -- Extents summing past maxBound.
+      concatOuter_3 = assertThrowsIn "3" "concatOuter"
+                                     (concatOuter [constant [maxBound] 0,
+                                                   constant [maxBound] 0,
+                                                   fromList [3] [1,2,3::Int]])
       concatOuter_4 = assertThrowsWith "4" "concatOuter: empty list"
                                        (concatOuter ([] :: [Array Int]))
       ravel_1 = assertEqual "1" (fromList [3,2,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
@@ -319,6 +367,13 @@ test = testGroup "Dynamic" $
                                  (window [3,3] a6)
       window_2 = assertThrowsIn "2" "window" (window [3,6] a6)
       window_3 = assertThrowsIn "3" "window" (window [3,3,3] a6)
+      -- The window list is checked before the shape, and the message shows
+      -- an extent past maxBound as it is.
+      window_4 = mapM_ (\ (m, a) -> assertThrowsWith m m a)
+        [ ("window: rank mismatch ([0,1],[9223372036854775807])",
+           window [0, 1] (constant [maxBound] (0 :: Int)))
+        , ("window: bad shape [9223372036854775808,0]",
+           window [0] (constant [maxBound] 0)) ]
       -- An operation that returns its argument or a view of a part of it
       -- shares the array under the argument's vector, which force copies
       -- out.  The vector itself is a record, and on GHC 9.0.2 and 9.2.8
@@ -373,8 +428,16 @@ test = testGroup "Dynamic" $
                                             9, 10, 11, 12, 7, 8,
                                             7, 8, 9, 10, 11, 12])
                                  (rotate 1 4 $ fromList [2, 3, 2] [1 .. 12::Int])
+      -- A result shape within maxBound, where the copies of the row pass it.
+      rotate_2 = assertThrowsIn "2" "rotate"
+                                 (rotate 0 (maxBound `quot` 2 + 2)
+                                         (fromList [1] [7::Int]))
       rotate_3 = assertThrowsIn "3" "rotate"
                                 (rotate 0 (-2) $ fromList [3] [1,2,3::Int])
+      -- A result shape past maxBound.
+      rotate_4 = assertThrowsIn "4" "rotate"
+                                (rotate 0 (maxBound `quot` 4 + 1)
+                                        (fromList [4] [1,2,3,4::Int]))
       rotate_5 = assertEqual "5" (fromList [2, 5, 3, 2]
                                            [3, 4, 5, 6, 1, 2,
                                             1, 2, 3, 4, 5, 6,
@@ -430,10 +493,15 @@ test = testGroup "Dynamic" $
                                  (rerank 2 box a5)
       rerank_4 = assertEqual "4" (mapA (Just . scalar) a5)
                                  (rerank 3 box a5)
-      rerank_5 = assertThrowsIn "5" "rerank" (rerank 4 box a5)
+      -- Outer extents whose product passes maxBound, beside an empty inner one:
+      -- f is applied to the first subarray, as to any other.
+      rerank_5 = assertThrowsIn "5" "f"
+                   (rerank 2 (\ _ -> error "f" :: Array Int)
+                           (constant [4294967296, 4294967296, 0] (0 :: Int)))
       rerank_6 = assertThrowsIn "6" "rerank"
                    (rerank 1 (\ a -> constant [unScalar a] (0 :: Int))
                            (fromList [2] [1,2 :: Int]))
+      rerank_7 = assertThrowsIn "7" "rerank" (rerank 4 box a5)
       a7 = mapA succ a5
       dot x y = reduce (+) 0 $ zipWithA (*) x y
       rerank2_1 = assertEqual "1" (fromList [2,3] [40,200,488,904,1448,2120])
@@ -549,6 +617,9 @@ test = testGroup "Dynamic" $
         , testCase "iota_1" iota_1
         , testCase "badShape_1" badShape_1
         , testCase "badShape_2" badShape_2
+        , testCase "badShape_3" badShape_3
+        , testCase "badShape_4" badShape_4
+        , testCase "badShape_5" badShape_5
         , testCase "mapA_1" mapA_1
         , testCase "mapA_2" mapA_2
         , testCase "mapA_3" mapA_3
@@ -557,6 +628,7 @@ test = testGroup "Dynamic" $
         , testCase "zipWith3A_1" zipWith3A_1
         , testCase "pad_1" pad_1
         , testCase "pad_2" pad_2
+        , testCase "pad_3" pad_3
         , testCase "pad_4" pad_4
         , testCase "transpose_1" transpose_1
         , testCase "transpose_2" transpose_2
@@ -568,8 +640,10 @@ test = testGroup "Dynamic" $
         , testCase "transpose_8" transpose_8
         , testCase "transpose_9" transpose_9
         , testCase "append_1" append_1
+        , testCase "append_2" append_2
         , testCase "concatOuter_1" concatOuter_1
         , testCase "concatOuter_2" concatOuter_2
+        , testCase "concatOuter_3" concatOuter_3
         , testCase "concatOuter_4" concatOuter_4
         , testCase "ravel_1" ravel_1
         , testCase "ravel_2" ravel_2
@@ -580,6 +654,7 @@ test = testGroup "Dynamic" $
         , testCase "window_1" window_1
         , testCase "window_2" window_2
         , testCase "window_3" window_3
+        , testCase "window_4" window_4
         , testCase "sharing_1" sharing_1
         , testCase "maximumA_empty" maximumA_empty
         , testCase "stride_1" stride_1
@@ -589,7 +664,9 @@ test = testGroup "Dynamic" $
         , testCase "stride_5" stride_5
         , testCase "stride_6" stride_6
         , testCase "rotate_1" rotate_1
+        , testCase "rotate_2" rotate_2
         , testCase "rotate_3" rotate_3
+        , testCase "rotate_4" rotate_4
         , testCase "rotate_5" rotate_5
         , testCase "rotate_6" rotate_6
         , testCase "rotate_7" rotate_7
@@ -617,6 +694,7 @@ test = testGroup "Dynamic" $
         , testCase "rerank_4" rerank_4
         , testCase "rerank_5" rerank_5
         , testCase "rerank_6" rerank_6
+        , testCase "rerank_7" rerank_7
         , testCase "rerank2_1" rerank2_1
         , testCase "rerank2_2" rerank2_2
         , testCase "rerank2_4" rerank2_4
