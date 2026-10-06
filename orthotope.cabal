@@ -17,6 +17,7 @@ extra-source-files:
       CHANGELOG.md
       LICENSE
       README.md
+      bench/*.inc
 
 tested-with:         GHC ==8.10.7 || ==9.0.2 || ==9.2.8 || ==9.4.8 || ==9.6.7 || ==9.8.4 || ==9.10.3 || ==9.12.2 || ==9.14.1
 
@@ -73,12 +74,14 @@ library
 test-suite tests
   type: exitcode-stdio-1.0
   ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial -Widentities -Wmissing-export-lists -Wpartial-fields -Wunused-packages -Wredundant-bang-patterns -Wredundant-strictness-flags
-  hs-source-dirs: tests
+  hs-source-dirs: tests bench
   main-is: Tests.hs
+  include-dirs: bench
 
   default-language:    Haskell2010
 
-  other-modules:       DynamicGTest
+  other-modules:       BenchRowsTest
+                     , DynamicGTest
                      , DynamicTest
                      , DynamicUTest
                      , DynamicSTest
@@ -92,6 +95,10 @@ test-suite tests
                      , ShapedGTest
                      , TypeAppTest
                      , Views
+                     , Call
+                     , OpsDynamic
+                     , Rows
+                     , Summed
 
   ghc-options:
     -Wall -rtsopts
