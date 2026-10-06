@@ -116,3 +116,25 @@ test-suite tests
     test-framework             >= 0.8.2 && < 0.9,
     test-framework-hunit       >= 0.3.0 && < 0.4,
     test-framework-quickcheck2 >= 0.3.0 && < 0.4
+
+benchmark specialisation
+  type:                exitcode-stdio-1.0
+  hs-source-dirs:      bench
+  main-is:             Specialisation.hs
+  other-modules:       Call
+                     , Harness
+                     , OpsDynamic
+                     , OpsRanked
+                     , OpsShaped
+                     , Rows
+                     , Summed
+  include-dirs:        bench
+  -- -with-rtsopts=-A32m times the library at a client's allocation area;
+  -- -rtsopts lets a run take further RTS options, such as -s.
+  ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial
+                       -Widentities -Wmissing-export-lists -Wpartial-fields
+                       -Wunused-packages -Wredundant-bang-patterns
+                       -Wredundant-strictness-flags
+                       -rtsopts "-with-rtsopts=-A32m"
+  build-depends:       base, deepseq, orthotope, vector
+  default-language:    Haskell2010
