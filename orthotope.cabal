@@ -97,6 +97,7 @@ test-suite tests
                      , Views
                      , Call
                      , OpsDynamic
+                     , OpsRanked
                      , Rows
                      , Summed
 
