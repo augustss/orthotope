@@ -84,6 +84,12 @@ test = testGroup "Dynamic" $
                                     (fromVector [2,3] $ V.fromList [1..5::Int])
       vFromListN_1 = assertEqual "1" (V.toList $ V.fromListN 2 [1,2,3::Int])
                                      (I.vFromListN 2 [1,2,3])
+      vSlice_1 = assertEqual "1" ([2,3], [])
+                                 (I.vSlice 1 2 [1,2,3::Int],
+                                  I.vSlice 3 0 [1,2,3::Int])
+      vSlice_2 = mapM_ (\ (o, n) -> assertThrowsIn "2" "vSlice"
+                                                   (I.vSlice o n [1,2,3::Int]))
+                       [(2,5), (4,0), (-1,1), (0,-1)]
       normalize_1 = assertEqual "1" a1 (normalize a1)
       -- toVector of a row is a slice of the whole vector, which normalize
       -- keeps, as it keeps a normal array and one whose dimension of extent 1
@@ -494,6 +500,8 @@ test = testGroup "Dynamic" $
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
         , testCase "vFromListN_1" vFromListN_1
+        , testCase "vSlice_1" vSlice_1
+        , testCase "vSlice_2" vSlice_2
         , testCase "normalize_1" normalize_1
         , testCase "normalize_2" normalize_2
         , testCase "reshape_1" reshape_1
