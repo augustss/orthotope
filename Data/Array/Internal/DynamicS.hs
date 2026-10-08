@@ -44,7 +44,7 @@ module Data.Array.Internal.DynamicS(
   broadcast,
   update,
   generate, iterateN, iota,
-  bitcast,
+  bitcast, bitcastT,
   ) where
 import Control.DeepSeq hiding (force)
 import Data.Coerce(coerce)
@@ -505,11 +505,16 @@ iota = A . G.iota
 -- aligned as the source's.
 {-# INLINE bitcast #-}
 bitcast :: forall a b . (HasCallStack, Unbox a, Unbox b) => Array a -> Array b
-bitcast (A (G.A sh (T ss o v)))
+bitcast (A (G.A sh t)) = A (G.A sh (bitcastT t))
+
+-- The bitcast of the Storable modules on the view.
+{-# INLINABLE bitcastT #-}
+bitcastT :: forall a b . (HasCallStack, Unbox a, Unbox b)
+         => T V.Vector a -> T V.Vector b
+bitcastT (T ss o v)
   | sza /= szb || sza == 0
   = error $ "bitcast: the types must have the same, nonzero size. "
             ++ show (sza, szb)
-  | otherwise
-  = A (G.A sh (T ss o (V.unsafeCast v)))
+  | otherwise = T ss o (V.unsafeCast v)
   where sza = sizeOf (undefined :: a)
         szb = sizeOf (undefined :: b)

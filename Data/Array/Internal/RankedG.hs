@@ -39,7 +39,7 @@ module Data.Array.Internal.RankedG(
   scalar, unScalar, constant,
   reshape, stretch, stretchOuter, transpose,
   index, pad,
-  mapA, zipWithA, zipWith3A,
+  mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
   append, concatOuter,
   ravel, unravel,
   window, stride, rotate,
@@ -49,6 +49,7 @@ module Data.Array.Internal.RankedG(
   sumA, productA, maximumA, minimumA,
   anyA, allA,
   broadcast,
+  update,
   generate, iterateN, iota,
   ) where
 import Control.Monad(replicateM)
@@ -62,6 +63,7 @@ import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal
+import qualified Data.Array.Internal.DynamicG as DG
 import Data.Array.Internal.Shape(natT)
 
 -- | Arrays stored in a /v/ with values of type /a/.
@@ -288,6 +290,34 @@ zipWith3A :: forall n v a b c d .
              (a -> b -> c -> d) -> Array n v a -> Array n v b -> Array n v c -> Array n v d
 zipWith3A f (A s t) (A s' t') (A s'' t'') | s == s' && s == s'' = A s (zipWith3T s f t t' t'')
                                           | otherwise = error $ "zipWith3A: shape mismatch " ++ show (s, s', s'')
+
+-- | Combine the elements of four arrays.
+-- Fails if the shapes differ.
+-- O(n) time.
+{-# INLINE zipWith4A #-}
+zipWith4A :: forall n v a b c d e .
+             (HasCallStack, Vector v, VecElem v a, VecElem v b, VecElem v c,
+              VecElem v d, VecElem v e) =>
+             (a -> b -> c -> d -> e) -> Array n v a -> Array n v b
+             -> Array n v c -> Array n v d -> Array n v e
+zipWith4A f (A s t) (A s' t') (A s'' t'') (A s''' t''')
+  | s == s' && s == s'' && s == s''' = A s (zipWith4T s f t t' t'' t''')
+  | otherwise = error $ "zipWith4A: shape mismatch " ++ show (s, s', s'', s''')
+
+-- | Combine the elements of five arrays.
+-- Fails if the shapes differ.
+-- O(n) time.
+{-# INLINE zipWith5A #-}
+zipWith5A :: forall n v a b c d e f .
+             (HasCallStack, Vector v, VecElem v a, VecElem v b, VecElem v c,
+              VecElem v d, VecElem v e, VecElem v f) =>
+             (a -> b -> c -> d -> e -> f) -> Array n v a -> Array n v b
+             -> Array n v c -> Array n v d -> Array n v e -> Array n v f
+zipWith5A f (A s t) (A s' t') (A s'' t'') (A s''' t''') (A s'''' t'''')
+  | s == s' && s == s'' && s == s''' && s == s'''' =
+      A s (zipWith5T s f t t' t'' t''' t'''')
+  | otherwise =
+      error $ "zipWith5A: shape mismatch " ++ show (s, s', s'', s''', s'''')
 
 -- | Pad each dimension on the low and high side with the given value.
 -- Fails if the padding list is longer than the rank or a padding is negative.
@@ -727,6 +757,14 @@ broadcast ds sh (A ash t) | any (\ d -> d < 0 || d >= r) ds =
                               A sh $ broadcastT [ i `notElem` ds
                                                 | i <- [0 .. r - 1] ] t
   where r = natT @r'
+
+-- | Update the array at the specified indices to the associated value.
+-- Fails if an index is out of bounds or not of the array's rank.
+-- With no updates, the result is the array itself, sharing its vector; 'force'
+-- copies it out.
+update :: forall n v a . (HasCallStack, Vector v, VecElem v a) =>
+          Array n v a -> [([Int], a)] -> Array n v a
+update (A sh t) us = case DG.update (DG.A sh t) us of DG.A _ t' -> A sh t'
 
 -- | Generate an array with a function that computes the value for each index.
 {-# INLINE generate #-}

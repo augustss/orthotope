@@ -19,7 +19,7 @@ module ShapedSTest(test) where
 
 import qualified Data.Array.Shaped as S
 import Data.Array.ShapedS
-import Data.Word (Word8)
+import Data.Word (Word16, Word32, Word8)
 import qualified Data.Vector.Storable as V
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
@@ -244,6 +244,17 @@ test = testGroup "ShapedS" $
                                                     13,15,
                                                     21,23])
                                  (stride @[1,2,2] a5)
+      rotate_1 = assertEqual "1" (fromList @[2,4,3,2]
+                                           [1, 2, 3, 4, 5, 6,
+                                            5, 6, 1, 2, 3, 4,
+                                            3, 4, 5, 6, 1, 2,
+                                            1, 2, 3, 4, 5, 6,
+                                            7, 8, 9, 10, 11, 12,
+                                            11, 12, 7, 8, 9, 10,
+                                            9, 10, 11, 12, 7, 8,
+                                            7, 8, 9, 10, 11, 12])
+                                 (rotate @1 @4
+                                    (fromList [1 .. 12] :: Array [2,3,2] Int))
       slice_1 = assertEqual "1" (fromList @[2,2,1] [8,12,20,24])
                                 (slice @['(0,2), '(1,2), '(3,1)] a5)
       a7 = mapA succ a5
@@ -272,6 +283,18 @@ test = testGroup "ShapedS" $
                      , allSameA (slice @'[ '(0,1)]
                                    (fromList [nan, 1] :: Array '[2] Double)) ]
         where nan = 0 / 0 :: Double
+      bitcast_1 = assertEqual "1" [1,4,2,5,3,6]
+                                  (toList (bitcast a2 :: Array [3,2] Word))
+      bitcast_2 = assertEqual "2" [0x3fc00000]
+                                  (toList (bitcast (fromList [1.5 :: Float]
+                                                      :: Array '[1] Float)
+                                             :: Array '[1] Word32))
+      bitcast_3 = assertThrowsIn "3" "bitcast"
+                                 (bitcast a1 :: Array [2,3] Word16)
+      -- bitcast between types of size 0 fails, as between types of two sizes.
+      bitcast_4 = assertThrowsIn "4" "bitcast"
+                                 (bitcast (fromList [(), ()] :: Array '[2] ())
+                                    :: Array '[2] ())
 
       tests =
         [ testCase "show_1" show_1
@@ -327,6 +350,7 @@ test = testGroup "ShapedS" $
         , testCase "unravel_1" unravel_1
         , testCase "window_1" window_1
         , testCase "stride_1" stride_1
+        , testCase "rotate_1" rotate_1
         , testCase "slice_1" slice_1
         , testCase "rerank2_1" rerank2_1
         , testCase "rev_1" rev_1
@@ -337,5 +361,9 @@ test = testGroup "ShapedS" $
         , testCase "foldrA_1" foldrA_1
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
+        , testCase "bitcast_1" bitcast_1
+        , testCase "bitcast_2" bitcast_2
+        , testCase "bitcast_3" bitcast_3
+        , testCase "bitcast_4" bitcast_4
         ]
   in  tests

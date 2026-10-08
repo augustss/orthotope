@@ -36,6 +36,7 @@ import qualified Data.Array.Internal.DynamicG as DG
 import Data.Array.Internal.DynamicS ()
 import Data.Array.Internal.DynamicU ()
 import qualified Data.Array.Internal.RankedG as RG
+import Data.List (zipWith4, zipWith5)
 import Data.Proxy (Proxy (..))
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
@@ -46,12 +47,12 @@ import GHC.TypeLits (KnownNat, SomeNat (..), someNatVal, type (+))
 import Test.Framework (Test, testGroup)
 import Test.QuickCheck
   ( Arbitrary (..), Gen, Property, checkCoverage, choose, conjoin
-  , counterexample, cover, forAll, ioProperty, property, suchThat, (.&&.)
-  , (===) )
+  , counterexample, cover, forAll, ioProperty
+  , property, suchThat, (.&&.), (===) )
 import Views
-  ( Elem, Op (..), View (..), adjustAt, applyOpG, failsIn, failsWith
-  , forAllSliced, forAllView, genBadOp, genElems, mkViewUpTo, nested, obsD
-  , opName, testPropertyN, upTo, viewShape, wrongLengths )
+  ( Elem, Op (..), View (..), adjustAt, applyOpG, failsIn, failsWith, forAllView
+  , forAllSliced, genBadOp, genElems, mkViewUpTo, nested, obsD, opName
+  , testPropertyN, upTo, viewShape, wrongLengths )
 
 test :: Test
 test = testGroup "RankedG" $
@@ -124,12 +125,13 @@ same name r d = counterexample name (sameAs (obs r) (obsD d))
 -- A random view, as a Ranked array of its rank, gives what it does as a Dynamic
 -- array or a list: its elements, their reductions and right fold, its order
 -- against an array of its elements with at most one of them changed, the
--- results of normalize, mapA, zipWithA, zipWith3A, reduce, pad, append
--- of the view and itself, append and concatOuter of the view and, on either
--- side, an array of any outer extent up to 4, and reshape to one dimension; and
--- it reads back from its show.  The zips of two and three arrays with the view
--- padded as an argument, and concatOuter of the view and an array of its shape
--- fail as Dynamic's do or, on a scalar, give what they do.
+-- results of normalize, mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
+-- update, reduce, pad, append of the view and itself, append and concatOuter
+-- of the view and, on either side, an array of any outer extent up to 4, and
+-- reshape to one dimension; and it reads back from its show.  The zips of two
+-- to five arrays with the view padded as an argument, update at the index its
+-- shape is, and concatOuter of the view and an array of its shape fail as
+-- Dynamic's do or, on a scalar, give what they do.
 prop_views :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
                            , Elem a ) =>
               View -> Property
@@ -137,7 +139,10 @@ prop_views v = forAllView v $ \ (x :: DG.Array v a) ->
   let xsh = DG.shapeL x
       l = DG.toList x
       ps = [ (1, 2) | not (null xsh) ]
+      us = [ (map (`quot` 2) xsh, 7) | 0 `notElem` xsh ]
       f3 w0 w1 w2 = w0 - 2 * w1 + 3 * w2
+      f4 w0 w1 w2 w3 = f3 w0 w1 w2 - 4 * w3
+      f5 w0 w1 w2 w3 w4 = f4 w0 w1 w2 w3 + 5 * w4
   in  withRank (length xsh) $ \ (_ :: Proxy n) ->
       let r = toR x :: RG.Array n v a
           rp = RG.pad ps 0 r
@@ -162,6 +167,11 @@ prop_views v = forAllView v $ \ (x :: DG.Array v a) ->
               .&&. RG.toList (RG.mapA (* 2) r) === map (* 2) l
               .&&. RG.toList (RG.zipWithA (-) r r') === zipWith (-) l l'
               .&&. RG.toList (RG.zipWith3A f3 r r' r) === zipWith3 f3 l l' l
+              .&&. RG.toList (RG.zipWith4A f4 r r' r' r)
+                   === zipWith4 f4 l l' l' l
+              .&&. RG.toList (RG.zipWith5A f5 r r' r' r r')
+                   === zipWith5 f5 l l' l' l l'
+              .&&. obs (RG.update r us) === obsD (DG.update x us)
               .&&. RG.unScalar (RG.reduce (+) 0 r) === sum l
               .&&. obs rp === obsD xp
               .&&. (if null xsh then property True
@@ -177,8 +187,14 @@ prop_views v = forAllView v $ \ (x :: DG.Array v a) ->
                           (obsD (DG.zipWithA (-) x xp))
               .&&. sameAs (obs (RG.zipWith3A f3 r r rp))
                           (obsD (DG.zipWith3A f3 x x xp))
+              .&&. sameAs (obs (RG.zipWith4A f4 r r r rp))
+                          (obsD (DG.zipWith4A f4 x x x xp))
+              .&&. sameAs (obs (RG.zipWith5A f5 r r r r rp))
+                          (obsD (DG.zipWith5A f5 x x x x xp))
               .&&. sameAs (obs (RG.concatOuter [r, r', r]))
                           (obsD (DG.concatOuter [x, DG.fromList xsh l', x]))
+              .&&. sameAs (obs (RG.update r [(xsh, 7)]))
+                          (obsD (DG.update x [(xsh, 7)]))
 
 -- The Ranked operation of an Op, from an array of rank n to one of rank n'.
 applyOpR :: forall n n' v a . ( KnownNat n, KnownNat n', I.Vector v

@@ -19,7 +19,7 @@ module RankedSTest(test) where
 
 import qualified Data.Array.Ranked as R
 import Data.Array.RankedS
-import Data.Word (Word8)
+import Data.Word (Word16, Word32, Word8)
 import qualified Data.Vector.Storable as V
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
@@ -313,6 +313,16 @@ test = testGroup "RankedS" $
               padN a = pad [(1,1)] 0 a
               reshapeN :: Array n Int -> Array 1 Int
               reshapeN a = reshape [6] a
+      bitcast_1 = assertEqual "1" [1,4,2,5,3,6]
+                                  (toList (bitcast a2 :: Array 2 Word))
+      bitcast_2 = assertEqual "2" [0x3fc00000]
+                                  (toList (bitcast (fromList [1] [1.5 :: Float])
+                                             :: Array 1 Word32))
+      bitcast_3 = assertThrowsIn "3" "bitcast" (bitcast a1 :: Array 2 Word16)
+      -- bitcast between types of size 0 fails, as between types of two sizes.
+      bitcast_4 = assertThrowsIn "4" "bitcast"
+                                 (bitcast (fromList [2] [(), ()] :: Array 1 ())
+                                    :: Array 1 ())
 
       tests =
         [ testCase "show_1" show_1
@@ -398,5 +408,9 @@ test = testGroup "RankedS" $
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
         , testCase "constraints_2" constraints_2
+        , testCase "bitcast_1" bitcast_1
+        , testCase "bitcast_2" bitcast_2
+        , testCase "bitcast_3" bitcast_3
+        , testCase "bitcast_4" bitcast_4
         ]
   in  tests

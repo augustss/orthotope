@@ -244,6 +244,17 @@ test = testGroup "ShapedU" $
                                                     13,15,
                                                     21,23])
                                  (stride @[1,2,2] a5)
+      rotate_1 = assertEqual "1" (fromList @[2,4,3,2]
+                                           [1, 2, 3, 4, 5, 6,
+                                            5, 6, 1, 2, 3, 4,
+                                            3, 4, 5, 6, 1, 2,
+                                            1, 2, 3, 4, 5, 6,
+                                            7, 8, 9, 10, 11, 12,
+                                            11, 12, 7, 8, 9, 10,
+                                            9, 10, 11, 12, 7, 8,
+                                            7, 8, 9, 10, 11, 12])
+                                 (rotate @1 @4
+                                    (fromList [1 .. 12] :: Array [2,3,2] Int))
       slice_1 = assertEqual "1" (fromList @[2,2,1] [8,12,20,24])
                                 (slice @['(0,2), '(1,2), '(3,1)] a5)
       a7 = mapA succ a5
@@ -327,6 +338,7 @@ test = testGroup "ShapedU" $
         , testCase "unravel_1" unravel_1
         , testCase "window_1" window_1
         , testCase "stride_1" stride_1
+        , testCase "rotate_1" rotate_1
         , testCase "slice_1" slice_1
         , testCase "rerank2_1" rerank2_1
         , testCase "rev_1" rev_1

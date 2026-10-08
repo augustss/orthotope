@@ -37,19 +37,22 @@ module Data.Array.Internal.ShapedS(
   scalar, unScalar, constant,
   reshape, stretch, stretchOuter, transpose,
   index, pad,
-  mapA, zipWithA, zipWith3A,
-  append,
+  mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
+  append, concatOuter,
   ravel, unravel,
-  window, stride,
+  window, stride, rotate,
   slice, rerank, rerank2, rev,
   reduce, foldrA, traverseA,
   allSameA,
   sumA, productA, minimumA, maximumA,
   anyA, allA,
   broadcast,
+  update,
   generate, iterateN, iota,
+  bitcast,
   ) where
 import Control.DeepSeq hiding (force)
+import Data.Coerce(coerce)
 import Data.Data(Data)
 import qualified Data.Vector.Storable as V
 import GHC.Generics(Generic)
@@ -58,7 +61,7 @@ import GHC.Stack(HasCallStack)
 import Test.QuickCheck hiding (generate)
 import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
-import Data.Array.Internal.DynamicS()  -- Vector instance
+import Data.Array.Internal.DynamicS(bitcastT)  -- and the Vector instance
 import qualified Data.Array.Internal.Shaped as S
 import qualified Data.Array.Internal.ShapedG as G
 import Data.Array.Internal(ShapeL, Vector)
@@ -216,6 +219,26 @@ zipWith3A :: forall sh a b c d .
              -> Array sh d
 zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 
+-- | Combine the elements of four arrays.
+-- O(n) time.
+{-# INLINE zipWith4A #-}
+zipWith4A :: forall sh a b c d e .
+             (Unbox a, Unbox b, Unbox c, Unbox d, Unbox e, Shape sh) =>
+             (a -> b -> c -> d -> e) -> Array sh a -> Array sh b -> Array sh c
+             -> Array sh d -> Array sh e
+zipWith4A f a b c d = A $ G.zipWith4A f (unA a) (unA b) (unA c) (unA d)
+
+-- | Combine the elements of five arrays.
+-- O(n) time.
+{-# INLINE zipWith5A #-}
+zipWith5A :: forall sh a b c d e f .
+             (Unbox a, Unbox b, Unbox c, Unbox d, Unbox e, Unbox f,
+              Shape sh) =>
+             (a -> b -> c -> d -> e -> f) -> Array sh a -> Array sh b
+             -> Array sh c -> Array sh d -> Array sh e -> Array sh f
+zipWith5A f a b c d e =
+  A $ G.zipWith5A f (unA a) (unA b) (unA c) (unA d) (unA e)
+
 -- | Pad each dimension on the low and high side with the given value.
 -- O(n) time.
 -- With no padding, the result is the array itself, sharing its vector; 'force'
@@ -247,6 +270,16 @@ append :: forall sh m n a .
           (Unbox a, Shape sh, KnownNat m, KnownNat n, KnownNat (m+n)) =>
           Array (m ': sh) a -> Array (n ': sh) a -> Array (m+n ': sh) a
 append x y = A $ G.append (unA x) (unA y)
+
+-- | Concatenate a number of arrays into a single array.
+-- Fails if the outer extents of the arrays do not sum to that of the result.
+-- O(n) time.
+-- Of one array, the result is that array itself, sharing its vector; 'force'
+-- copies it out.
+concatOuter :: forall m n sh a .
+               (HasCallStack, Unbox a, KnownNat m, KnownNat n, Shape sh) =>
+               [Array (n ': sh) a] -> Array (m ': sh) a
+concatOuter = A . G.concatOuter @m @n . coerce
 
 -- | Turn a rank-1 array of arrays into a single array by making the outer array into the outermost
 -- dimension of the result array.  All the arrays have the same shape, which
@@ -291,6 +324,18 @@ stride :: forall ts sh' sh a .
           (Stride ts sh sh', Shape ts) =>
           Array sh a -> Array sh' a
 stride = A . G.stride @ts . unA
+
+-- | Rotate the array k times along the d'th dimension.
+-- E.g., if the array shape is @[2, 3, 2]@, d is 1, and k is 4,
+-- the resulting shape will be @[2, 4, 3, 2]@.
+-- May fail if the result has more than half of 'maxBound' elements.
+-- With k = 1, or along a dimension the array broadcasts, the result is a view
+-- of the array, sharing its vector; 'force' copies it out.
+rotate :: forall d k sh a .
+          (HasCallStack, KnownNat d, KnownNat k, Unbox a, Shape sh,
+           d + 1 <= Rank sh, Shape (Take d sh ++ (k ': Drop d sh))) =>
+          Array sh a -> Array (Take d sh ++ (k ': Drop d sh)) a
+rotate = A . G.rotate @d @k . unA
 
 -- | Extract a slice of an array.
 -- The first type argument is a list of (offset, length) pairs.
@@ -408,6 +453,15 @@ broadcast :: forall ds sh' sh a .
              Array sh a -> Array sh' a
 broadcast = A . G.broadcast @ds @sh' @sh . unA
 
+-- | Update the array at the specified indices to the associated value.
+-- Fails if an index is out of bounds or not of the array's rank.
+-- With no updates, the result is the array itself, sharing its vector; 'force'
+-- copies it out.
+{-# INLINE update #-}
+update :: forall sh a . (HasCallStack, Unbox a, Shape sh) =>
+          Array sh a -> [([Int], a)] -> Array sh a
+update a = A . G.update (unA a)
+
 -- | Generate an array with a function that computes the value for each index.
 {-# INLINE generate #-}
 generate :: forall sh a . (Unbox a, Shape sh) => ([Int] -> a) -> Array sh a
@@ -424,3 +478,14 @@ iterateN f = A . G.iterateN f
 {-# INLINE iota #-}
 iota :: (KnownNat n, Unbox a, Num a) => Array '[n] a
 iota = A G.iota
+
+-- | Convert between types by just reinterpreting the bits as another type.
+-- For instance the floating point number @(1.5 :: Float)@ will convert to
+-- @(0x3fc00000 :: Word32)@ since they have the same bit representation.
+-- Fails if the two types differ in size or have size 0.
+-- The alignments are not compared: an element of the result is only as
+-- aligned as the source's.
+{-# INLINE bitcast #-}
+bitcast :: forall sh a b . (HasCallStack, Unbox a, Unbox b) =>
+           Array sh a -> Array sh b
+bitcast (A (G.A t)) = A (G.A (bitcastT t))

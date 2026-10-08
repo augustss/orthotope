@@ -31,6 +31,7 @@ import Data.Array.Internal.DynamicS ()
 import Data.Array.Internal.DynamicU ()
 import Data.Array.Internal.Shape (withShapeP)
 import qualified Data.Array.Internal.ShapedG as SG
+import Data.List (zipWith4, zipWith5)
 import Data.Proxy (Proxy (..))
 import qualified Data.Vector as V
 import qualified Data.Vector.Storable as VS
@@ -76,8 +77,8 @@ backend n = testGroup n $
 -- Dynamic array or a list: its elements, their reductions but maximumA and
 -- minimumA, which want a shape known not to be empty, their right fold, its
 -- order against an array of its elements with at most one of them changed, and
--- the results of normalize, mapA, zipWithA, zipWith3A and reduce; and it reads
--- back from its show.
+-- the results of normalize, mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
+-- update and reduce; and it reads back from its show.
 prop_views :: forall v a . ( I.Vector v, I.VecElem v a, Ord (v a), Show (v a)
                            , Elem a ) =>
               View -> Property
@@ -88,6 +89,7 @@ prop_views v = forAllView v $ \ (x@(DG.A xsh t) :: DG.Array v a) ->
     in  forAll (choose (0, length l)) $ \ i ->
         let l' = adjustAt i (+ 1) l
             s' = SG.fromList l' :: SG.Array sh v a
+            us = [ (map (`quot` 2) xsh, 7) | 0 `notElem` xsh ]
         in  SG.toList s === l .&&. SG.toVector s === DG.toVector x
             .&&. SG.toList (SG.normalize s) === l
             .&&. SG.sumA s === sum l .&&. SG.productA s === product l
@@ -98,6 +100,11 @@ prop_views v = forAllView v $ \ (x@(DG.A xsh t) :: DG.Array v a) ->
             .&&. SG.toList (SG.mapA (* 2) s) === map (* 2) l
             .&&. SG.toList (SG.zipWithA (-) s s') === zipWith (-) l l'
             .&&. SG.toList (SG.zipWith3A f3 s s' s) === zipWith3 f3 l l' l
+            .&&. SG.toList (SG.zipWith4A f4 s s' s' s)
+                 === zipWith4 f4 l l' l' l
+            .&&. SG.toList (SG.zipWith5A f5 s s' s' s s')
+                 === zipWith5 f5 l l' l' l l'
+            .&&. obs (SG.update s us) === obsD (DG.update x us)
             .&&. SG.unScalar (SG.reduce (+) 0 s) === sum l
             .&&. read (show s) === s
 
@@ -120,10 +127,16 @@ obs :: (I.Vector v, I.VecElem v a, SG.Shape sh) =>
        SG.Array sh v a -> ([Int], [a])
 obs a = (SG.shapeL a, SG.toList a)
 
--- A function of three elements for the zips, each argument weighted apart,
--- so that arguments out of place show.
+-- The functions of three, four and five elements that the zips apply, each
+-- argument weighted apart, so that arguments out of place show.
 f3 :: Num a => a -> a -> a -> a
 f3 w0 w1 w2 = w0 - 2 * w1 + 3 * w2
+
+f4 :: Num a => a -> a -> a -> a -> a
+f4 w0 w1 w2 w3 = f3 w0 w1 w2 - 4 * w3
+
+f5 :: Num a => a -> a -> a -> a -> a -> a
+f5 w0 w1 w2 w3 w4 = f4 w0 w1 w2 w3 + 5 * w4
 
 -- Arrays of shape [2,3,4] over the elements, fresh and as views of other
 -- arrays: transposed, reversed, sliced, strided and broadcast.
@@ -164,6 +177,15 @@ ops =
   , ( "window [2,2]"
     , \ a -> obs (SG.window @'[2,2] a)
     , \ x -> obsD (DG.window [2,2] x) )
+  , ( "rotate 0 3"
+    , \ a -> obs (SG.rotate @0 @3 a)
+    , \ x -> obsD (DG.rotate 0 3 x) )
+  , ( "rotate 1 0"
+    , \ a -> obs (SG.rotate @1 @0 a)
+    , \ x -> obsD (DG.rotate 1 0 x) )
+  , ( "rotate 2 5"
+    , \ a -> obs (SG.rotate @2 @5 a)
+    , \ x -> obsD (DG.rotate 2 5 x) )
   , ("index 1", \ a -> obs (SG.index a 1), \ x -> obsD (DG.index x 1))
   , ( "broadcast [0,2,3] [2,5,3,4]"
     , \ a -> obs (SG.broadcast @'[0,2,3] @'[2,5,3,4] a)
@@ -189,6 +211,19 @@ ops =
   , ( "zipWith3A with rev [0] and rev [2]"
     , \ a -> obs (SG.zipWith3A f3 a (SG.rev @'[0] a) (SG.rev @'[2] a))
     , \ x -> obsD (DG.zipWith3A f3 x (DG.rev [0] x) (DG.rev [2] x)) )
+  , ( "zipWith4A with rev [0], rev [1] and rev [2]"
+    , \ a -> obs (SG.zipWith4A f4 a (SG.rev @'[0] a) (SG.rev @'[1] a)
+                    (SG.rev @'[2] a))
+    , \ x -> obsD (DG.zipWith4A f4 x (DG.rev [0] x) (DG.rev [1] x)
+                     (DG.rev [2] x)) )
+  , ( "zipWith5A with rev [0], rev [1], rev [2] and itself"
+    , \ a -> obs (SG.zipWith5A f5 a (SG.rev @'[0] a) (SG.rev @'[1] a)
+                    (SG.rev @'[2] a) a)
+    , \ x -> obsD (DG.zipWith5A f5 x (DG.rev [0] x) (DG.rev [1] x)
+                     (DG.rev [2] x) x) )
+  , ( "update [([1,2,3],7),([0,1,0],5),([1,2,3],6)]"
+    , \ a -> obs (SG.update a us)
+    , \ x -> obsD (DG.update x us) )
   , ("append", \ a -> obs (SG.append a a), \ x -> obsD (DG.append x x))
   , ( "append of [1,3,4], itself and [0,3,4]"
     , \ a -> obs (SG.append (SG.append s1 a) s0)
@@ -196,6 +231,9 @@ ops =
   , ( "append of [0,3,4], itself and [1,3,4]"
     , \ a -> obs (SG.append (SG.append s0 a) s1)
     , \ x -> obsD (DG.append (DG.append d0 x) d1) )
+  , ( "concatOuter of itself, rev [1] and itself"
+    , \ a -> obs (SG.concatOuter @6 [a, SG.rev @'[1] a, a])
+    , \ x -> obsD (DG.concatOuter [x, DG.rev [1] x, x]) )
   , ( "unravel"
     , \ a -> nested (map obs (SG.toList (uS a)))
     , \ x -> nested (map obsD (DG.toList (uD x))) )
@@ -263,6 +301,7 @@ ops =
                   :: SG.Array '[4] V.Vector (SG.Array '[6] v a)
         u432 a = SG.unravel (SG.reshape @'[4,3,2] a)
                    :: SG.Array '[4] V.Vector (SG.Array '[3,2] v a)
+        us = [([1,2,3], 7), ([0,1,0], 5), ([1,2,3], 6)]
         -- Arrays of other outer extents for append, at its arms for an empty
         -- array on either side and its concatenation.
         s1 = SG.fromList (upTo 12) :: SG.Array '[1,3,4] v a
