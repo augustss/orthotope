@@ -135,7 +135,7 @@ fromList ss vs | n /= l = error $ "fromList: size mismatch " ++ show (n, l)
 -- O(1) time.
 {-# INLINE fromVector #-}
 fromVector :: (HasCallStack, Vector v, VecElem v a) => ShapeL -> v a -> Array v a
-fromVector ss v | n /= l = error $ "fromList: size mismatch " ++ show (n, l)
+fromVector ss v | n /= l = error $ "fromVector: size mismatch " ++ show (n, l)
                 | otherwise = A ss $ T st 0 v
   where n : st = getStridesT ss
         l = vLength v
@@ -273,7 +273,8 @@ append _ _ = error "append: bad shape"
 {-# INLINE concatOuter #-}
 concatOuter :: (HasCallStack, Vector v, VecElem v a) => [Array v a] -> Array v a
 concatOuter [] = error "concatOuter: empty list"
-concatOuter as | not $ allSame $ map tail shs =
+concatOuter as | any null shs = error "concatOuter: rank 0 array"
+               | not $ allSame $ map tail shs =
                  error $ "concatOuter: non-conforming inner dimensions: " ++ show shs
                | otherwise = fromVector sh' $ vConcat $ map toVector as
   where shs@(sh:_) = map shapeL as
@@ -299,7 +300,8 @@ ravel aa | rank aa /= 1 = error "ravel: outermost array does not have rank 1"
 {-# INLINE unravel #-}
 unravel :: (Vector v, Vector v', VecElem v a, VecElem v' (Array v a)) =>
            Array v a -> Array v' (Array v a)
-unravel = rerank 1 scalar
+unravel (A [] _) = error "unravel: rank 0 array"
+unravel a = rerank 1 scalar a
 
 -- | Make a window of the outermost dimensions.
 -- The rank increases with the length of the window list.
@@ -338,7 +340,7 @@ stride ats (A ash (T ss o v)) = A (str ats ash) (T (zipWith (*) (ats ++ repeat 1
 -- the resulting shape will be @[2, 4, 3, 2]@.
 {-# INLINE rotate #-}
 rotate :: (HasCallStack, Vector v, VecElem v a) => Int -> Int -> Array v a -> Array v a
-rotate d k a | d < rank a, k >= 0 = rerank d f a
+rotate d k a | d >= 0, d < rank a, k >= 0 = rerank d f a
  where
   f arr = let h:t = shapeL arr
               m = product t
@@ -350,7 +352,8 @@ rotate d k a | d < rank a, k >= 0 = rerank d f a
              . reshape [(k + 1) * n]
              . stretchOuter (k + 1)
              . reshape (1:h:t) $ arr
-rotate d k a = error $ "Incorrect arguments to rotate: " ++ show (d, k, rank a)
+rotate d k a = error $ "rotate: dimension out of range or negative count "
+                       ++ show (d, k, rank a)
 
 -- | Extract a slice of an array.
 -- The first argument is a list of (offset, length) pairs.
@@ -377,15 +380,19 @@ rerank :: (HasCallStack, Vector v, Vector v', VecElem v a, VecElem v' b) =>
           Int -> (Array v a -> Array v' b) -> Array v a -> Array v' b
 rerank n f (A sh t) | n < 0 || n > length sh = error "rerank: rank exceeded"
                     | otherwise =
-  ravelOuter osh $
+  ravelOuter "rerank" osh $
   map (f . A ish) $
   subArraysT osh t
   where (osh, ish) = splitAt n sh
 
-ravelOuter :: (HasCallStack, Vector v, VecElem v a) => ShapeL -> [Array v a] -> Array v a
-ravelOuter _ [] = error "ravelOuter: empty list"
-ravelOuter osh as | not $ allSame shs = error $ "ravelOuter: non-conforming inner dimensions: " ++ show shs
-                  | otherwise = fromVector sh' $ vConcat $ map toVector as
+-- The errors name the operation given first, which calls it.
+ravelOuter :: (HasCallStack, Vector v, VecElem v a) =>
+              String -> ShapeL -> [Array v a] -> Array v a
+ravelOuter name _ [] = error $ name ++ ": empty list"
+ravelOuter name osh as
+  | not $ allSame shs =
+      error $ name ++ ": non-conforming inner dimensions: " ++ show shs
+  | otherwise = fromVector sh' $ vConcat $ map toVector as
   where shs@(sh:_) = map shapeL as
         sh' = osh ++ sh
 
@@ -396,10 +403,11 @@ ravelOuter osh as | not $ allSame shs = error $ "ravelOuter: non-conforming inne
 {-# INLINE rerank2 #-}
 rerank2 :: (HasCallStack, Vector v, VecElem v a, VecElem v b, VecElem v c) =>
            Int -> (Array v a -> Array v b -> Array v c) -> Array v a -> Array v b -> Array v c
-rerank2 n f (A sha ta) (A shb tb) | n < 0 || n > length sha || n > length shb = error "rerank: rank exceeded"
+rerank2 n f (A sha ta) (A shb tb) | n < 0 || n > length sha || n > length shb =
+                                    error "rerank2: rank exceeded"
                                   | take n sha /= take n shb = error "rerank2: shape mismatch"
                                   | otherwise =
-  ravelOuter osh $
+  ravelOuter "rerank2" osh $
   zipWith (\ a b -> f (A isha a) (A ishb b))
           (subArraysT osh ta)
           (subArraysT osh tb)
@@ -411,7 +419,7 @@ rerank2 n f (A sha ta) (A shb tb) | n < 0 || n > length sha || n > length shb = 
 {-# INLINE rev #-}
 rev :: (HasCallStack) => [Int] -> Array v a -> Array v a
 rev rs (A sh t) | all (\ r -> r >= 0 && r < n) rs = A sh (reverseT rs sh t)
-                | otherwise = error "reverse: bad reverse dimension"
+                | otherwise = error "rev: bad reverse dimension"
   where n = length sh
 
 -- | Reduce all elements of an array into a rank 0 array.
@@ -459,13 +467,13 @@ productA (A sh t) = productT sh t
 {-# INLINE maximumA #-}
 maximumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array v a -> a
 maximumA a@(A sh t) | size a > 0 = maximumT sh t
-                    | otherwise  = error "maximumA called with empty array"
+                    | otherwise  = error "maximumA: empty array"
 
 -- | Minimum of all elements.
 {-# INLINE minimumA #-}
 minimumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array v a -> a
 minimumA a@(A sh t) | size a > 0 = minimumT sh t
-                    | otherwise  = error "minimumA called with empty array"
+                    | otherwise  = error "minimumA: empty array"
 
 -- | Test if the predicate holds for any element.
 {-# INLINE anyA #-}

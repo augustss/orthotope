@@ -203,10 +203,12 @@ withShapeP [] f = f (Proxy :: Proxy ('[] :: [Nat]))
 withShapeP (n:ns) f =
   case someNatVal (toInteger n) of
     Just (SomeNat (_ :: Proxy n)) -> withShapeP ns (\ (_ :: Proxy ns) -> f (Proxy :: Proxy (n ': ns)))
-    _ -> error $ "withShape: bad size: " ++ show n
+    _ -> error $ "withShapeP: bad size: " ++ show n
 
 withShape :: [Int] -> (forall sh . (Shape sh) => r) -> r
-withShape sh f = withShapeP sh (\ (_ :: Proxy sh) -> f @sh)
+withShape sh f | n : _ <- filter (< 0) sh =
+                   error $ "withShape: bad size: " ++ show n
+               | otherwise = withShapeP sh (\ (_ :: Proxy sh) -> f @sh)
 
 -----------------
 

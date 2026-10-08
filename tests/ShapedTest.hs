@@ -14,19 +14,17 @@
 
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
-{-# LANGUAGE ScopedTypeVariables #-}
 module ShapedTest(test) where
 
-import Control.DeepSeq
-import Control.Exception
+import Data.Array.Convert (convertE)
+import qualified Data.Array.Dynamic as D
+import Data.Array.Shape (withShape, withShapeP)
 import Data.Array.Shaped
 import qualified Data.Vector as V
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
-import Test.HUnit (assertEqual, assertFailure, Assertion)
-
-assertThrows :: (NFData a) => String -> a -> Assertion
-assertThrows s a = catch (deepseq a $ assertFailure s) (\ (_ :: ErrorCall) -> return ())
+import Test.HUnit (assertEqual)
+import Views (assertThrowsIn)
 
 test :: Test
 test = testGroup "Shaped" $
@@ -48,15 +46,20 @@ test = testGroup "Shaped" $
       index_1 = assertEqual "1" (fromList [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [4]) (a2 `index` 0 `index` 1)
-      index_4 = assertThrows "<0" (index a1 (-1))
-      index_5 = assertThrows ">" (index a1 2)
+      index_4 = assertThrowsIn "<0" "index" (index a1 (-1))
+      index_5 = assertThrowsIn ">" "index" (index a1 2)
       toList_1 = assertEqual "1" [1,2,3,4,5,6] (toList a1)
       toList_2 = assertEqual "2" [1,4,2,5,3,6] (toList a2)
       toVector_1 = assertEqual "1" (V.fromList [1,2,3,4,5,6]) (toVector a1)
       toVector_2 = assertEqual "2" (V.fromList [1,4,2,5,3,6]) (toVector a2)
-      fromList_1 = assertThrows "sh" (fromList [1,2] :: Array '[] Int)
-      fromList_2 = assertThrows "sh" (fromList [1,2] :: Array [4,5] Int)
+      fromList_1 = assertThrowsIn "sh" "fromList"
+                                  (fromList [1,2] :: Array '[] Int)
+      fromList_2 = assertThrowsIn "sh" "fromList"
+                                  (fromList [1,2] :: Array [4,5] Int)
       fromVector_1 = assertEqual "1" a1 (fromVector $ V.fromList [1..6])
+      fromVector_2 = assertThrowsIn "2" "fromVector"
+                                    (fromVector (V.fromList [1..5])
+                                       :: Array [2,3] Int)
       normalize_1 = assertEqual "1" a1 (normalize a1)
       reshape_1 = assertEqual "1" (fromList [1..6] :: Array '[6] Int) (reshape a1)
       reshape_2 = assertEqual "1" (fromList [1,4,2,5,3,6]) (reshape a2 :: Array [1,2,3,1] Int)
@@ -227,6 +230,12 @@ test = testGroup "Shaped" $
                               (rev @'[1] a1)
       rev_2 = assertEqual "2" (fromList [6,5,4,3,2,1])
                               (rev @[0,1] a1)
+      withShapeP_1 = assertThrowsIn "1" "withShapeP"
+                                    (withShapeP [-1] (\ _ -> ()))
+      withShape_1 = assertThrowsIn "1" "withShape" (withShape [-1] ())
+      convertE_1 = assertEqual "1" (Left "convert: shape mismatch")
+                                   (convertE (D.fromList [2] [1,2 :: Int])
+                                      :: Either String (Array '[3] Int))
       reduce_1 = assertEqual "1" (scalar 720) (reduce (*) 1 a1)
       reduce_2 = assertEqual "2" (fromList @'[2] [6,120]) (rerank @1 (reduce (*) 1) a1)
       reduce_3 = assertEqual "3" (fromList @'[3] [4,10,18]) (rerank @1 (reduce (*) 1) a2)
@@ -254,6 +263,7 @@ test = testGroup "Shaped" $
         , testCase "fromList_1" fromList_1
         , testCase "fromList_2" fromList_2
         , testCase "fromVector_1" fromVector_1
+        , testCase "fromVector_2" fromVector_2
         , testCase "normalize_1" normalize_1
         , testCase "reshape_1" reshape_1
         , testCase "reshape_2" reshape_2
@@ -287,6 +297,9 @@ test = testGroup "Shaped" $
         , testCase "rerank2_1" rerank2_1
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
+        , testCase "withShapeP_1" withShapeP_1
+        , testCase "withShape_1" withShape_1
+        , testCase "convertE_1" convertE_1
         , testCase "reduce_1" reduce_1
         , testCase "reduce_2" reduce_2
         , testCase "reduce_3" reduce_3

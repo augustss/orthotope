@@ -282,7 +282,8 @@ append _ _ = error "append: bad shape"
 {-# INLINE concatOuter #-}
 concatOuter :: (Vector v, VecElem v a, KnownNat n) => [Array n v a] -> Array n v a
 concatOuter [] = error "concatOuter: empty list"
-concatOuter as | not $ allSame $ map tail shs =
+concatOuter as | any null shs = error "concatOuter: rank 0 array"
+               | not $ allSame $ map tail shs =
                  error $ "concatOuter: non-conforming inner dimensions: " ++ show shs
                | otherwise = fromVector sh' $ vConcat $ map toVector as
   where shs@(sh:_) = map shapeL as
@@ -358,7 +359,10 @@ rotate :: forall d p v a.
           KnownNat (1 + (p + 1))
           ) =>
           Int -> Array (p + d) v a -> Array (p + d + 1) v a
-rotate k a = rerank @d @p @(p + 1) f a
+rotate k a
+  | k < 0 = error $ "rotate: dimension out of range or negative count "
+                    ++ show (valueOf @d :: Int, k, length (shapeL a))
+  | otherwise = rerank @d @p @(p + 1) f a
  where
   f :: Array p v a -> Array (p + 1) v a
   f arr = let h:t = shapeL arr
@@ -383,6 +387,7 @@ slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
   where (o, rsh) = slc asl ash ats
         slc ((k,n):sl) (s:sh) (t:ts) | k < 0 || k > s || k+n > s = error "slice: out of bounds"
                                      | otherwise = (i + k*t, n:ns) where (i, ns) = slc sl sh ts
+        slc (_:_) [] _ = error "slice: slice list too long"
         slc [] sh _ = (ao, sh)
         slc _ _ _ = error "impossible"
 
@@ -396,16 +401,20 @@ rerank :: forall n i o v v' a b .
           , KnownNat n, KnownNat o, KnownNat (n+o), KnownNat (1+o)) =>
           (Array i v a -> Array o v' b) -> Array (n+i) v a -> Array (n+o) v' b
 rerank f (A sh t) =
-  ravelOuter osh $
+  ravelOuter "rerank" osh $
   map (f . A ish) $
   subArraysT osh t
   where (osh, ish) = splitAt (valueOf @n) sh
 
+-- As DynamicG's ravelOuter.
 {-# INLINABLE ravelOuter #-}
-ravelOuter :: (Vector v, VecElem v a, KnownNat m) => ShapeL -> [Array n v a] -> Array m v a
-ravelOuter _ [] = error "ravelOuter: empty list"
-ravelOuter osh as | not $ allSame shs = error $ "ravelOuter: non-conforming inner dimensions: " ++ show shs
-                  | otherwise = fromVector sh' $ vConcat $ map toVector as
+ravelOuter :: (Vector v, VecElem v a, KnownNat m) =>
+              String -> ShapeL -> [Array n v a] -> Array m v a
+ravelOuter name _ [] = error $ name ++ ": empty list"
+ravelOuter name osh as
+  | not $ allSame shs =
+      error $ name ++ ": non-conforming inner dimensions: " ++ show shs
+  | otherwise = fromVector sh' $ vConcat $ map toVector as
   where shs@(sh:_) = map shapeL as
         sh' = osh ++ sh
 
@@ -420,7 +429,7 @@ rerank2 :: forall n i o a b c v .
            (Array i v a -> Array i v b -> Array o v c) -> Array (n+i) v a -> Array (n+i) v b -> Array (n+o) v c
 rerank2 f (A sha ta) (A shb tb) | take n sha /= take n shb = error "rerank2: shape mismatch"
                                 | otherwise =
-  ravelOuter osh $
+  ravelOuter "rerank2" osh $
   zipWith (\ a b -> f (A isha a) (A ishb b))
           (subArraysT osh ta)
           (subArraysT osh tb)
@@ -433,7 +442,7 @@ rerank2 f (A sha ta) (A shb tb) | take n sha /= take n shb = error "rerank2: sha
 {-# INLINE rev #-}
 rev :: [Int] -> Array n v a -> Array n v a
 rev rs (A sh t) | all (\ r -> r >= 0 && r < n) rs = A sh (reverseT rs sh t)
-                | otherwise = error "reverse: bad reverse dimension"
+                | otherwise = error "rev: bad reverse dimension"
   where n = length sh
 
 -- | Reduce all elements of an array into a rank 0 array.
@@ -481,13 +490,13 @@ productA (A sh t) = productT sh t
 {-# INLINE maximumA #-}
 maximumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array r v a -> a
 maximumA a@(A sh t) | size a > 0 = maximumT sh t
-                    | otherwise  = error "maximumA called with empty array"
+                    | otherwise  = error "maximumA: empty array"
 
 -- | Minimum of all elements.
 {-# INLINE minimumA #-}
 minimumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array r v a -> a
 minimumA a@(A sh t) | size a > 0 = minimumT sh t
-                    | otherwise  = error "minimumA called with empty array"
+                    | otherwise  = error "minimumA: empty array"
 
 -- | Test if the predicate holds for any element.
 {-# INLINE anyA #-}
