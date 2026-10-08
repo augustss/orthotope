@@ -116,7 +116,7 @@ shapeL _ = shapeP (Proxy :: Proxy sh)
 rank :: forall sh v a . (Shape sh, KnownNat (Rank sh)) => Array sh v a -> Int
 rank _ = valueOf @(Rank sh)
 
--- | Index into an array.  Fails if the array has rank 0 or if the index is out of bounds.
+-- | Index into an array.  Fails if the index is out of bounds.
 -- O(1) time.
 {-# INLINE index #-}
 index :: forall s sh v a . (HasCallStack, Vector v, KnownNat s) =>
@@ -150,7 +150,8 @@ fromList vs | n /= l = error $ "fromList: size mismatch " ++ show (n, l)
         ss = shapeP (Proxy :: Proxy sh)
 
 -- | Convert from a vector with the elements given in the linearization order.
--- Fails if the given shape does not have the same number of elements as the list.
+-- Fails if the given shape does not have the same number of elements as the
+-- vector.
 -- O(1) time.
 {-# INLINE fromVector #-}
 fromVector :: forall sh v a . (HasCallStack, Vector v, VecElem v a, Shape sh) =>
@@ -185,7 +186,7 @@ reshape' sh sh' (A t@(T ost oo v))
   | otherwise = A $ fromVectorT sh $ toVectorT sh' t
 
 -- | Change the size of dimensions with size 1.  These dimension can be changed to any size.
--- All other dimensions must remain the same.
+-- All other dimensions, which the types check, remain the same.
 -- O(1) time.
 {-# INLINE stretch #-}
 stretch :: forall sh' sh v a . (Shape sh, Shape sh', ValidStretch sh sh') =>
@@ -227,14 +228,14 @@ mapA :: (Vector v, VecElem v a, VecElem v b, Shape sh) =>
         (a -> b) -> Array sh v a -> Array sh v b
 mapA f a@(A t) = A $ mapT (shapeL a) f t
 
--- | Map over the array elements.
+-- | Combine the elements of two arrays.
 -- O(n) time.
 {-# INLINE zipWithA #-}
 zipWithA :: (Vector v, VecElem v a, VecElem v b, VecElem v c, Shape sh) =>
             (a -> b -> c) -> Array sh v a -> Array sh v b -> Array sh v c
 zipWithA f a@(A t) (A t') = A $ zipWithT (shapeL a) f t t'
 
--- | Map over the array elements.
+-- | Combine the elements of three arrays.
 -- O(n) time.
 {-# INLINE zipWith3A #-}
 zipWith3A :: (Vector v, VecElem v a, VecElem v b, VecElem v c, VecElem v d, Shape sh) =>
@@ -251,8 +252,9 @@ pad v a@(A at) = A $ snd $ padT v aps ash at
         aps = padded (Proxy :: Proxy ps) (Proxy :: Proxy sh)
 
 -- | Do an arbitrary array transposition.
--- Fails if the transposition argument is not a permutation of the numbers
--- [0..r-1], where r is the rank of the array.
+-- The transposition argument, which its type checks, is a permutation of the
+-- numbers [0..l-1] for an l no greater than the rank of the array, whose l
+-- outermost dimensions it permutes.
 -- O(1) time.
 {-# INLINE transpose #-}
 transpose :: forall is sh v a .
@@ -265,15 +267,16 @@ transpose (A t) = A (transposeT is' t)
         is = shapeP (Proxy :: Proxy is)
 
 -- | Append two arrays along the outermost dimension.
--- All dimensions, except the outermost, must be the same.
+-- All dimensions but the outermost, which the types check, are the same.
 -- O(n) time.
 {-# INLINE append #-}
 append :: (Vector v, VecElem v a, Shape sh, KnownNat m, KnownNat n, KnownNat (m+n)) =>
           Array (m ': sh) v a -> Array (n ': sh) v a -> Array (m+n ': sh) v a
 append a b = fromVector (vAppend (toVector a) (toVector b))
 
--- | Turn a rank-1 array of arrays into a single array by making the outer array into the outermost
--- dimension of the result array.  All the arrays must have the same shape.
+-- | Turn a rank-1 array of arrays into a single array by making the outer array
+-- into the outermost dimension of the result array.  All the arrays have the
+-- same shape, which the types check.
 -- O(n) time.
 {-# INLINE ravel #-}
 ravel :: (Vector v, Vector v', VecElem v a, VecElem v' (Array sh v a)
@@ -321,8 +324,8 @@ stride (A (T ss o v)) = A (T (zipWith (*) (ats ++ repeat 1) ss) o v)
 
 -- | Extract a slice of an array.
 -- The first type argument is a list of (offset, length) pairs.
--- The length of the slicing argument must not exceed the rank of the array.
--- The extracted slice must fall within the array dimensions.
+-- The slicing argument, which its type checks, is no longer than the rank of
+-- the array, and the extracted slice falls within the array dimensions.
 -- E.g. @slice @'[ '(1,2)] (fromList @'[4] [1,2,3,4]) == fromList @'[2] [2,3]@.
 -- O(1) time.
 {-# INLINE slice #-}
@@ -334,7 +337,7 @@ slice (A (T ts o v)) = A (T ts (o+i) v)
 
 -- | Apply a function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
--- The /n/ must not exceed the rank of the array.
+-- The /n/, which the types check, does not exceed the rank of the array.
 -- O(n) time.
 {-# INLINE rerank #-}
 rerank :: forall n i o sh v v' a b .
@@ -350,7 +353,7 @@ rerank f a@(A t) =
 
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
--- The /n/ must not exceed the rank of the array.
+-- The /n/, which the types check, does not exceed the rank of each array.
 -- O(n) time.
 {-# INLINE rerank2 #-}
 rerank2 :: forall n i1 i2 o sh1 sh2 r v a b c .
@@ -437,8 +440,8 @@ allA p a@(A t) = allT (shapeL a) p t
 
 -- | Put the dimensions of the argument into the specified dimensions,
 -- and just replicate the data along all other dimensions.
--- The list of dimensions indicies must have the same rank as the argument array
--- and it must be strictly ascending.
+-- The list of dimension indices, which its type checks, is as long as the
+-- argument array's rank and strictly ascending.
 broadcast :: forall ds sh' sh v a .
              (Shape sh, Shape sh',
               Broadcast ds sh sh',

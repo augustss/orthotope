@@ -114,7 +114,7 @@ shapeL (A s _) = s
 rank :: forall n v a . (KnownNat n) => Array n v a -> Int
 rank (A _ _) = valueOf @n
 
--- | Index into an array.  Fails if the array has rank 0 or if the index is out of bounds.
+-- | Index into an array.  Fails if the index is out of bounds.
 -- O(1) time.
 {-# INLINE index #-}
 index :: (Vector v, HasCallStack) => Array (1+n) v a -> Int -> Array n v a
@@ -147,7 +147,8 @@ fromList ss vs | n /= l = error $ "fromList: size mismatch " ++ show (n, l)
         l = length vs
 
 -- | Convert from a vector with the elements given in the linearization order.
--- Fails if the given shape does not have the same number of elements as the list.
+-- Fails if the given shape does not have the same number of elements as the
+-- vector.
 -- O(1) time.
 {-# INLINE fromVector #-}
 fromVector :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
@@ -193,6 +194,7 @@ stretch sh (A sh' vs) | Just bs <- str sh sh' = A sh $ stretchT bs vs
         str _ _ = Nothing
 
 -- | Change the size of the outermost dimension by replication.
+-- Fails if the outermost dimension is not 1.
 {-# INLINE stretchOuter #-}
 stretchOuter :: (HasCallStack, 1 <= n) =>
                 Int -> Array n v a -> Array n v a
@@ -213,6 +215,7 @@ unScalar :: (Vector v, VecElem v a) => Array 0 v a -> a
 unScalar (A _ t) = unScalarT t
 
 -- | Make an array with all elements having the same value.
+-- Fails if an extent is negative.
 -- O(1) time
 {-# INLINE constant #-}
 constant :: forall n v a . (Vector v, VecElem v a, KnownNat n) =>
@@ -228,7 +231,8 @@ mapA :: (Vector v, VecElem v a, VecElem v b) =>
         (a -> b) -> Array n v a -> Array n v b
 mapA f (A s t) = A s (mapT s f t)
 
--- | Map over the array elements.
+-- | Combine the elements of two arrays.
+-- Fails if the shapes differ.
 -- O(n) time.
 {-# INLINE zipWithA #-}
 zipWithA :: (Vector v, VecElem v a, VecElem v b, VecElem v c) =>
@@ -236,7 +240,8 @@ zipWithA :: (Vector v, VecElem v a, VecElem v b, VecElem v c) =>
 zipWithA f (A s t) (A s' t') | s == s' = A s (zipWithT s f t t')
                              | otherwise = error $ "zipWithA: shape mismatch " ++ show (s, s')
 
--- | Map over the array elements.
+-- | Combine the elements of three arrays.
+-- Fails if the shapes differ.
 -- O(n) time.
 {-# INLINE zipWith3A #-}
 zipWith3A :: (Vector v, VecElem v a, VecElem v b, VecElem v c, VecElem v d) =>
@@ -245,6 +250,7 @@ zipWith3A f (A s t) (A s' t') (A s'' t'') | s == s' && s == s'' = A s (zipWith3T
                                           | otherwise = error $ "zipWith3A: shape mismatch " ++ show (s, s', s'')
 
 -- | Pad each dimension on the low and high side with the given value.
+-- Fails if the padding list is longer than the rank.
 -- O(n) time.
 {-# INLINE pad #-}
 pad :: forall n a v . (Vector v, VecElem v a) =>
@@ -256,7 +262,8 @@ pad aps v (A ash at) | length aps > length ash =
 
 -- | Do an arbitrary array transposition.
 -- Fails if the transposition argument is not a permutation of the numbers
--- [0..r-1], where r is the rank of the array.
+-- [0..l-1] for an l no greater than the rank of the array, whose l outermost
+-- dimensions it permutes.
 -- O(1) time.
 {-# INLINE transpose #-}
 transpose :: forall n v a . (KnownNat n) =>
@@ -271,6 +278,7 @@ transpose is (A sh t) | l > n = error "transpose: rank exceeded"
 
 -- | Append two arrays along the outermost dimension.
 -- All dimensions, except the outermost, must be the same.
+-- Fails if either array has rank 0.
 -- O(n) time.
 {-# INLINE append #-}
 append :: (Vector v, VecElem v a, KnownNat n) =>
@@ -280,7 +288,8 @@ append a@(A (sa:sh) _) b@(A (sb:sh') _) | sh == sh' =
 append _ _ = error "append: bad shape"
 
 -- | Concatenate a number of arrays into a single array.
--- Fails if any, but the outer, dimensions differ.
+-- Fails if the list is empty, an array has rank 0 or any but the outer
+-- dimensions differ.
 -- O(n) time.
 {-# INLINE concatOuter #-}
 concatOuter :: (Vector v, VecElem v a, KnownNat n) => [Array n v a] -> Array n v a
@@ -293,7 +302,8 @@ concatOuter as | any null shs = error "concatOuter: rank 0 array"
         sh' = sum (map head shs) : tail sh
 
 -- | Turn a rank-1 array of arrays into a single array by making the outer array into the outermost
--- dimension of the result array.  All the arrays must have the same shape.
+-- dimension of the result array.  All the arrays must have the same shape,
+-- and there must be at least one.
 -- O(n) time.
 {-# INLINE ravel #-}
 ravel :: (Vector v, Vector v', VecElem v a, VecElem v' (Array n v a), KnownNat (1+n)) =>
@@ -320,6 +330,8 @@ unravel = rerank @1 scalar
 -- @[8,10,3,3,8]@.
 --
 -- E.g., @window [2] (fromList [4] [1,2,3,4]) == fromList [3,2] [1,2, 2,3, 3,4]@
+-- Fails if the window list is longer than the rank or a window is larger than
+-- its dimension.
 -- O(1) time.
 --
 -- If the window parameter @ws = [w1,...,wk]@ and @wa = window ws a@ then
@@ -341,6 +353,7 @@ window aws (A ash (T ss o v))
 -- | Stride the outermost dimensions.
 -- E.g., if the array shape is @[10,12,8]@ and the strides are
 -- @[2,2]@ then the resulting shape will be @[5,6,8]@.
+-- Fails if the stride list is longer than the rank.
 -- O(1) time.
 {-# INLINE stride #-}
 stride :: (Vector v) => [Int] -> Array n v a -> Array n v a
@@ -354,6 +367,7 @@ stride ats (A ash (T ss o v)) = length rsh `seq`  -- check now
 -- | Rotate the array k times along the d'th dimension.
 -- E.g., if the array shape is @[2, 3, 2]@, d is 1, and k is 4,
 -- the resulting shape will be @[2, 4, 3, 2]@.
+-- Fails if d is not a dimension of the array or k is negative.
 {-# INLINABLE rotate #-}
 rotate :: forall d p v a.
           (KnownNat p, KnownNat d,
@@ -402,7 +416,8 @@ slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
 
 -- | Apply a function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
--- The /n/ must not exceed the rank of the array.
+-- The /n/ must not exceed the rank of the array, none of those /n/ dimensions
+-- may be empty, and the function's results must all have one shape.
 -- O(n) time.
 {-# INLINE rerank #-}
 rerank :: forall n i o v v' a b .
@@ -429,7 +444,9 @@ ravelOuter name osh as
 
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
--- The /n/ must not exceed the rank of the array.
+-- The /n/ must not exceed the rank of each array, none of those /n/ dimensions
+-- may be empty, and the function's results must all have one shape.
+-- Fails if the arrays differ in those /n/ outermost dimensions.
 -- O(n) time.
 {-# INLINE rerank2 #-}
 rerank2 :: forall n i o a b c v .
@@ -447,6 +464,7 @@ rerank2 f (A sha ta) (A shb tb) | take n sha /= take n shb = error "rerank2: sha
         n = valueOf @n
 
 -- | Reverse the given dimensions, with the outermost being dimension 0.
+-- Fails if a given dimension is not one of the array's.
 -- O(1) time.
 {-# INLINE rev #-}
 rev :: [Int] -> Array n v a -> Array n v a
@@ -496,12 +514,14 @@ productA :: (Vector v, VecElem v a, Num a) => Array r v a -> a
 productA (A sh t) = productT sh t
 
 -- | Maximum of all elements.
+-- Fails if the array is empty.
 {-# INLINE maximumA #-}
 maximumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array r v a -> a
 maximumA a@(A sh t) | size a > 0 = maximumT sh t
                     | otherwise  = error "maximumA: empty array"
 
 -- | Minimum of all elements.
+-- Fails if the array is empty.
 {-# INLINE minimumA #-}
 minimumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array r v a -> a
 minimumA a@(A sh t) | size a > 0 = minimumT sh t
@@ -519,8 +539,9 @@ allA p (A sh t) = allT sh p t
 
 -- | Put the dimensions of the argument into the specified dimensions,
 -- and just replicate the data along all other dimensions.
--- The list of dimensions indicies must have the same rank as the argument array
+-- The list of dimension indices must have the same rank as the argument array
 -- and it must be strictly ascending.
+-- Fails if an index is not a dimension of the result.
 {-# INLINABLE broadcast #-}
 broadcast :: forall r' r v a .
              (HasCallStack, Vector v, VecElem v a, KnownNat r, KnownNat r') =>
