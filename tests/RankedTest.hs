@@ -90,6 +90,9 @@ test = testGroup "Ranked" $
                                                 9,9,9,9,9,9,9,9,9,9])
                               (pad [(1,2),(3,4)] 9 a1)
       pad_2 = assertThrowsIn "2" "pad" (pad [(1,1),(1,1),(1,1)] 0 a1)
+      pad_4 = assertThrowsIn "4" "pad"
+                             (pad [(0,0),(1,1)] 0
+                                  (fromList [0] [] :: Array 1 Int))
       a5 :: Array 3 Int
       a5 = fromList [2,3,4] [1..24]
       transpose_1 = assertEqual "1" (fromList [2,3,4] [1,2,3,4,
@@ -323,6 +326,7 @@ test = testGroup "Ranked" $
         , testCase "zipWith3A_1" zipWith3A_1
         , testCase "pad_1" pad_1
         , testCase "pad_2" pad_2
+        , testCase "pad_4" pad_4
         , testCase "transpose_1" transpose_1
         , testCase "transpose_2" transpose_2
         , testCase "transpose_3" transpose_3

@@ -249,7 +249,10 @@ zipWith3A f (A s t) (A s' t') (A s'' t'') | s == s' && s == s'' = A s (zipWith3T
 {-# INLINE pad #-}
 pad :: forall n a v . (Vector v, VecElem v a) =>
        [(Int, Int)] -> a -> Array n v a -> Array n v a
-pad aps v (A ash at) = uncurry A $ padT v aps ash at
+pad aps v (A ash at) | length aps > length ash =
+                         error $ "pad: rank mismatch "
+                                 ++ show (length aps, length ash)
+                     | otherwise = uncurry A $ padT v aps ash at
 
 -- | Do an arbitrary array transposition.
 -- Fails if the transposition argument is not a permutation of the numbers
@@ -325,12 +328,15 @@ unravel = rerank @1 scalar
 window :: forall n n' v a . (Vector v, KnownNat n, KnownNat n') =>
           [Int] -> Array n v a -> Array n' v a
 window aws _ | valueOf @n' /= length aws + valueOf @n = error $ "window: rank mismatch " ++ show (valueOf @n' :: Int, length aws, valueOf @n :: Int)
-window aws (A ash (T ss o v)) = A (win aws ash) (T (ss' ++ ss) o v)
-  where ss' = zipWith const ss aws
-        win (w:ws) (s:sh) | w <= s = s - w + 1 : win ws sh
-                          | otherwise = error $ "window: bad window size " ++ show (w, s)
-        win [] sh = aws ++ sh
-        win _ _ = error $ "window: rank mismatch " ++ show (aws, ash)
+window aws (A ash (T ss o v))
+  | length aws > length ash =
+      error $ "window: rank mismatch " ++ show (aws, ash)
+  | (w, s) : _ <- filter (\ (w, s) -> w > s) (zip aws ash) =
+      error $ "window: bad window size " ++ show (w, s)
+  | otherwise = A rsh (T (ss' ++ ss) o v)
+  where rsh = zipWith (\ w s -> s - w + 1) aws ash
+              ++ aws ++ drop (length aws) ash
+        ss' = zipWith const ss aws
 
 -- | Stride the outermost dimensions.
 -- E.g., if the array shape is @[10,12,8]@ and the strides are
@@ -338,8 +344,10 @@ window aws (A ash (T ss o v)) = A (win aws ash) (T (ss' ++ ss) o v)
 -- O(1) time.
 {-# INLINE stride #-}
 stride :: (Vector v) => [Int] -> Array n v a -> Array n v a
-stride ats (A ash (T ss o v)) = A (str ats ash) (T (zipWith (*) (ats ++ repeat 1) ss) o v)
-  where str (t:ts) (s:sh) = (s+t-1) `quot` t : str ts sh
+stride ats (A ash (T ss o v)) = length rsh `seq`  -- check now
+  A rsh (T (zipWith (*) (ats ++ repeat 1) ss) o v)
+  where rsh = str ats ash
+        str (t:ts) (s:sh) = (s+t-1) `quot` t : str ts sh
         str [] sh = sh
         str _ _ = error $ "stride: rank mismatch " ++ show (ats, ash)
 
