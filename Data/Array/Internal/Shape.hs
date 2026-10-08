@@ -29,6 +29,7 @@
 {-# LANGUAGE UndecidableInstances #-}
 module Data.Array.Internal.Shape(module Data.Array.Internal.Shape) where
 import Data.Proxy
+import GHC.Stack(HasCallStack)
 import Type.Reflection
 import GHC.TypeLits
 
@@ -198,14 +199,18 @@ sizeT = sizeP (Proxy :: Proxy sh)
 
 -- | Turn a dynamic shape back into a type level shape.
 -- @withShape sh shapeP == sh@
-withShapeP :: [Int] -> (forall sh . (Shape sh) => Proxy sh -> r) -> r
-withShapeP [] f = f (Proxy :: Proxy ('[] :: [Nat]))
-withShapeP (n:ns) f =
-  case someNatVal (toInteger n) of
-    Just (SomeNat (_ :: Proxy n)) -> withShapeP ns (\ (_ :: Proxy ns) -> f (Proxy :: Proxy (n ': ns)))
-    _ -> error $ "withShapeP: bad size: " ++ show n
+withShapeP :: (HasCallStack) =>
+              [Int] -> (forall sh . (Shape sh) => Proxy sh -> r) -> r
+withShapeP sh0 f0 = go sh0 f0
+  where go :: [Int] -> (forall sh . (Shape sh) => Proxy sh -> r') -> r'
+        go [] f = f (Proxy :: Proxy ('[] :: [Nat]))
+        go (n:ns) f =
+          case someNatVal (toInteger n) of
+            Just (SomeNat (_ :: Proxy n)) ->
+              go ns (\ (_ :: Proxy ns) -> f (Proxy :: Proxy (n ': ns)))
+            _ -> error $ "withShapeP: bad size: " ++ show n
 
-withShape :: [Int] -> (forall sh . (Shape sh) => r) -> r
+withShape :: (HasCallStack) => [Int] -> (forall sh . (Shape sh) => r) -> r
 withShape sh f | n : _ <- filter (< 0) sh =
                    error $ "withShape: bad size: " ++ show n
                | otherwise = withShapeP sh (\ (_ :: Proxy sh) -> f @sh)
