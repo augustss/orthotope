@@ -23,6 +23,7 @@ import qualified RankedUTest
 import qualified ShapedSTest
 import qualified ShapedTest
 import qualified ShapedUTest
+import qualified TypeAppTest
 
 main :: IO ()
 main = defaultMain
@@ -35,4 +36,5 @@ main = defaultMain
   , ShapedTest.test
   , ShapedSTest.test
   , ShapedUTest.test
+  , TypeAppTest.test
   ]

@@ -174,7 +174,7 @@ constant sh = A . G.constant sh
 
 -- | Map over the array elements.
 -- O(n) time.
-mapA :: (a -> b) -> Array n a -> Array n b
+mapA :: forall n a b . (a -> b) -> Array n a -> Array n b
 mapA f = A . G.mapA f . unA
 
 instance Functor (Array n) where
@@ -189,14 +189,14 @@ instance Traversable (Array n) where
 -- | Combine the elements of two arrays.
 -- Fails if the shapes differ.
 -- O(n) time.
-zipWithA :: (HasCallStack) =>
+zipWithA :: forall n a b c . (HasCallStack) =>
             (a -> b -> c) -> Array n a -> Array n b -> Array n c
 zipWithA f a b = A $ G.zipWithA f (unA a) (unA b)
 
 -- | Combine the elements of three arrays.
 -- Fails if the shapes differ.
 -- O(n) time.
-zipWith3A :: (HasCallStack) =>
+zipWith3A :: forall n a b c d . (HasCallStack) =>
              (a -> b -> c -> d) -> Array n a -> Array n b -> Array n c
              -> Array n d
 zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
@@ -250,7 +250,7 @@ unravel = A . G.mapA A . G.unravel . unA
 -- Fails if the window list is longer than the rank or a window is larger than
 -- its dimension.
 -- O(1) time.
-window :: (HasCallStack, KnownNat n, KnownNat n') =>
+window :: forall n' n a . (HasCallStack, KnownNat n, KnownNat n') =>
           [Int] -> Array n a -> Array n' a
 window ws = A . G.window ws . unA
 
@@ -320,57 +320,58 @@ rev rs = A . G.rev rs . unA
 -- | Reduce all elements of an array into a rank 0 array.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
-reduce :: (a -> a -> a) -> a -> Array n a -> Array 0 a
+reduce :: forall n a . (a -> a -> a) -> a -> Array n a -> Array 0 a
 reduce f z = A . G.reduce f z . unA
 
 -- | Constrained version of 'foldr' for Arrays.
 --
 -- Note that this 'Array' actually has 'Traversable' anyway.
-foldrA :: (a -> b -> b) -> b -> Array n a -> b
+foldrA :: forall n a b . (a -> b -> b) -> b -> Array n a -> b
 foldrA f z = G.foldrA f z . unA
 
 -- | Constrained version of 'traverse' for Arrays.
 --
 -- Note that this 'Array' actually has 'Traversable' anyway.
-traverseA :: Applicative f => (a -> f b) -> Array n a -> f (Array n b)
+traverseA :: forall n a b f . Applicative f =>
+             (a -> f b) -> Array n a -> f (Array n b)
 traverseA f = fmap A . G.traverseA f . unA
 
 -- | Check if all elements of the array are equal.
-allSameA :: (Eq a) => Array r a -> Bool
+allSameA :: forall r a . (Eq a) => Array r a -> Bool
 allSameA = G.allSameA . unA
 
 instance (KnownNat r, Arbitrary a) => Arbitrary (Array r a) where arbitrary = A <$> arbitrary
 
 -- | Sum of all elements.
 {-# INLINE sumA #-}
-sumA :: (Num a) => Array r a -> a
+sumA :: forall r a . (Num a) => Array r a -> a
 sumA = G.sumA . unA
 
 -- | Product of all elements.
 {-# INLINE productA #-}
-productA :: (Num a) => Array r a -> a
+productA :: forall r a . (Num a) => Array r a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
-maximumA :: (HasCallStack, Ord a) => Array r a -> a
+maximumA :: forall r a . (HasCallStack, Ord a) => Array r a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
-minimumA :: (HasCallStack, Ord a) => Array r a -> a
+minimumA :: forall r a . (HasCallStack, Ord a) => Array r a -> a
 minimumA = G.minimumA . unA
 
 -- | Test if the predicate holds for any element.
 {-# INLINE anyA #-}
-anyA :: (a -> Bool) -> Array r a -> Bool
+anyA :: forall r a . (a -> Bool) -> Array r a -> Bool
 anyA p = G.anyA p . unA
 
 -- | Test if the predicate holds for all elements.
 {-# INLINE allA #-}
-allA :: (a -> Bool) -> Array r a -> Bool
+allA :: forall r a . (a -> Bool) -> Array r a -> Bool
 allA p = G.allA p . unA
 
 -- | Put the dimensions of the argument into the specified dimensions,

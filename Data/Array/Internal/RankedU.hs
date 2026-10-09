@@ -104,12 +104,13 @@ rank = G.rank . unA
 
 -- | Index into an array.  Fails if the index is out of bounds.
 -- O(1) time.
-index :: (HasCallStack, Unbox a) => Array (1+n) a -> Int -> Array n a
+index :: forall n a . (HasCallStack, Unbox a) =>
+         Array (1+n) a -> Int -> Array n a
 index a = A . G.index (unA a)
 
 -- | Convert to a list with the elements in the linearization order.
 -- O(n) time.
-toList :: (Unbox a) => Array n a -> [a]
+toList :: forall n a . (Unbox a) => Array n a -> [a]
 toList = G.toList . unA
 
 -- | Convert from a list with the elements given in the linearization order.
@@ -128,7 +129,7 @@ toVector = G.toVector . unA
 -- Fails if the given shape does not have the same number of elements as the
 -- vector.
 -- O(1) time.
-fromVector :: (HasCallStack, Unbox a, KnownNat n) =>
+fromVector :: forall n a . (HasCallStack, Unbox a, KnownNat n) =>
               ShapeL -> V.Vector a -> Array n a
 fromVector ss = A . G.fromVector ss
 
@@ -136,12 +137,13 @@ fromVector ss = A . G.fromVector ss
 -- This is semantically an identity function, but can have big performance
 -- implications.
 -- O(n) or O(1) time.
-normalize :: (Unbox a, KnownNat n) => Array n a -> Array n a
+normalize :: forall n a . (Unbox a, KnownNat n) => Array n a -> Array n a
 normalize = A . G.normalize . unA
 
 -- | Change the shape of an array.  Fails if the arrays have different number of elements.
 -- O(n) or O(1) time.
-reshape :: (HasCallStack, Unbox a, KnownNat n, KnownNat n') =>
+reshape :: forall n' n a .
+           (HasCallStack, Unbox a, KnownNat n, KnownNat n') =>
            ShapeL -> Array n a -> Array n' a
 reshape s = A . G.reshape s . unA
 
@@ -169,33 +171,35 @@ unScalar = G.unScalar . unA
 -- | Make an array with all elements having the same value.
 -- Fails if an extent is negative.
 -- O(1) time
-constant :: (HasCallStack, Unbox a, KnownNat n) => ShapeL -> a -> Array n a
+constant :: forall n a . (HasCallStack, Unbox a, KnownNat n) =>
+            ShapeL -> a -> Array n a
 constant sh = A . G.constant sh
 
 -- | Map over the array elements.
 -- O(n) time.
-mapA :: (Unbox a, Unbox b) =>
+mapA :: forall n a b . (Unbox a, Unbox b) =>
         (a -> b) -> Array n a -> Array n b
 mapA f = A . G.mapA f . unA
 
 -- | Combine the elements of two arrays.
 -- Fails if the shapes differ.
 -- O(n) time.
-zipWithA :: (HasCallStack, Unbox a, Unbox b, Unbox c) =>
+zipWithA :: forall n a b c . (HasCallStack, Unbox a, Unbox b, Unbox c) =>
             (a -> b -> c) -> Array n a -> Array n b -> Array n c
 zipWithA f a b = A $ G.zipWithA f (unA a) (unA b)
 
 -- | Combine the elements of three arrays.
 -- Fails if the shapes differ.
 -- O(n) time.
-zipWith3A :: (HasCallStack, Unbox a, Unbox b, Unbox c, Unbox d) =>
+zipWith3A :: forall n a b c d .
+             (HasCallStack, Unbox a, Unbox b, Unbox c, Unbox d) =>
              (a -> b -> c -> d) -> Array n a -> Array n b -> Array n c -> Array n d
 zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 
 -- | Pad each dimension on the low and high side with the given value.
 -- Fails if the padding list is longer than the rank.
 -- O(n) time.
-pad :: (HasCallStack, Unbox a, KnownNat n) =>
+pad :: forall n a . (HasCallStack, Unbox a, KnownNat n) =>
        [(Int, Int)] -> a -> Array n a -> Array n a
 pad ps v = A . G.pad ps v . unA
 
@@ -211,7 +215,7 @@ transpose is = A . G.transpose is . unA
 -- All dimensions, except the outermost, must be the same.
 -- Fails if either array has rank 0.
 -- O(n) time.
-append :: (HasCallStack, Unbox a, KnownNat n) =>
+append :: forall n a . (HasCallStack, Unbox a, KnownNat n) =>
           Array n a -> Array n a -> Array n a
 append x y = A $ G.append (unA x) (unA y)
 
@@ -219,21 +223,24 @@ append x y = A $ G.append (unA x) (unA y)
 -- Fails if the list is empty, an array has rank 0 or any but the outer
 -- dimensions differ.
 -- O(n) time.
-concatOuter :: (HasCallStack, Unbox a, KnownNat n) => [Array n a] -> Array n a
+concatOuter :: forall n a . (HasCallStack, Unbox a, KnownNat n) =>
+               [Array n a] -> Array n a
 concatOuter = A . G.concatOuter . coerce
 
 -- | Turn a rank-1 array of arrays into a single array by making the outer array into the outermost
 -- dimension of the result array.  All the arrays must have the same shape,
 -- and there must be at least one.
 -- O(n) time.
-ravel :: (HasCallStack, Unbox a, Unbox (Array n a),
+ravel :: forall n a .
+         (HasCallStack, Unbox a, Unbox (Array n a),
           Unbox (G.Array n V.Vector a), KnownNat (1+n)) =>
          Array 1 (Array n a) -> Array (1+n) a
 ravel = A . G.ravel . G.mapA unA . unA
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.
-unravel :: (Unbox a, Unbox (Array n a), Unbox (G.Array n V.Vector a)) =>
+unravel :: forall n a .
+           (Unbox a, Unbox (Array n a), Unbox (G.Array n V.Vector a)) =>
            Array (1+n) a -> Array 1 (Array n a)
 unravel = A . G.mapA A . G.unravel . unA
 
@@ -250,7 +257,7 @@ unravel = A . G.mapA A . G.unravel . unA
 --
 -- If the window parameter @ws = [w1,...,wk]@ and @wa = window ws a@ then
 -- @wa `index` i1 ... `index` ik == slice [(i1,w1),...,(ik,wk)] a@.
-window :: (HasCallStack, KnownNat n, KnownNat n') =>
+window :: forall n' n a . (HasCallStack, KnownNat n, KnownNat n') =>
           [Int] -> Array n a -> Array n' a
 window ws = A . G.window ws . unA
 
@@ -320,55 +327,55 @@ rev rs = A . G.rev rs . unA
 -- | Reduce all elements of an array into a rank 0 array.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
-reduce :: (Unbox a) => (a -> a -> a) -> a -> Array n a -> Array 0 a
+reduce :: forall n a . (Unbox a) => (a -> a -> a) -> a -> Array n a -> Array 0 a
 reduce f z = A . G.reduce f z . unA
 
 -- | Constrained version of 'foldr' for Arrays.
-foldrA :: (Unbox a) => (a -> b -> b) -> b -> Array n a -> b
+foldrA :: forall n a b . (Unbox a) => (a -> b -> b) -> b -> Array n a -> b
 foldrA f z = G.foldrA f z . unA
 
 -- | Constrained version of 'traverse' for Arrays.
 traverseA
-  :: (Unbox a, Unbox b, Applicative f)
+  :: forall n a b f . (Unbox a, Unbox b, Applicative f)
   => (a -> f b) -> Array n a -> f (Array n b)
 traverseA f = fmap A . G.traverseA f . unA
 
 -- | Check if all elements of the array are equal.
-allSameA :: (Unbox a, Eq a) => Array n a -> Bool
+allSameA :: forall r a . (Unbox a, Eq a) => Array r a -> Bool
 allSameA = G.allSameA . unA
 
 instance (KnownNat r, Arbitrary a, Unbox a) => Arbitrary (Array r a) where arbitrary = A <$> arbitrary
 
 -- | Sum of all elements.
 {-# INLINE sumA #-}
-sumA :: (Unbox a, Num a) => Array r a -> a
+sumA :: forall r a . (Unbox a, Num a) => Array r a -> a
 sumA = G.sumA . unA
 
 -- | Product of all elements.
 {-# INLINE productA #-}
-productA :: (Unbox a, Num a) => Array r a -> a
+productA :: forall r a . (Unbox a, Num a) => Array r a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
-maximumA :: (HasCallStack, Unbox a, Ord a) => Array r a -> a
+maximumA :: forall r a . (HasCallStack, Unbox a, Ord a) => Array r a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
-minimumA :: (HasCallStack, Unbox a, Ord a) => Array r a -> a
+minimumA :: forall r a . (HasCallStack, Unbox a, Ord a) => Array r a -> a
 minimumA = G.minimumA . unA
 
 -- | Test if the predicate holds for any element.
 {-# INLINE anyA #-}
-anyA :: Unbox a => (a -> Bool) -> Array r a -> Bool
+anyA :: forall r a . Unbox a => (a -> Bool) -> Array r a -> Bool
 anyA p = G.anyA p . unA
 
 -- | Test if the predicate holds for all elements.
 {-# INLINE allA #-}
-allA :: Unbox a => (a -> Bool) -> Array r a -> Bool
+allA :: forall r a . Unbox a => (a -> Bool) -> Array r a -> Bool
 allA p = G.allA p . unA
 
 -- | Put the dimensions of the argument into the specified dimensions,

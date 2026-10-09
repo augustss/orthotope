@@ -87,6 +87,7 @@ test-suite tests
                      , ShapedTest
                      , ShapedUTest
                      , ShapedSTest
+                     , TypeAppTest
                      , Views
 
   ghc-options:

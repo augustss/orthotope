@@ -128,13 +128,15 @@ index (A t) i | i < 0 || i >= s = error $ "index: out of bounds: " ++ show i ++ 
 -- | Convert to a list with the elements in the linearization order.
 -- O(n) time.
 {-# INLINE toList #-}
-toList :: (Vector v, VecElem v a, Shape sh) => Array sh v a -> [a]
+toList :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
+          Array sh v a -> [a]
 toList a@(A t) = toListT (shapeL a) t
 
 -- | Convert to a vector with the elements in the linearization order.
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).
 {-# INLINE toVector #-}
-toVector :: (Vector v, VecElem v a, Shape sh) => Array sh v a -> v a
+toVector :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
+            Array sh v a -> v a
 toVector a@(A t) = toVectorT (shapeL a) t
 
 -- | Convert from a list with the elements given in the linearization order.
@@ -167,7 +169,8 @@ fromVector v | n /= l = error $ "fromVector: size mismatch " ++ show (n, l)
 -- implications.
 -- O(n) or O(1) time.
 {-# INLINE normalize #-}
-normalize :: (Vector v, VecElem v a, Shape sh) => Array sh v a -> Array sh v a
+normalize :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
+             Array sh v a -> Array sh v a
 normalize = fromVector . toVector
 
 -- | Change the shape of an array.  Type error if the arrays have different number of elements.
@@ -224,21 +227,24 @@ constant = A . constantT (shapeP (Proxy :: Proxy sh))
 -- | Map over the array elements.
 -- O(n) time.
 {-# INLINE mapA #-}
-mapA :: (Vector v, VecElem v a, VecElem v b, Shape sh) =>
+mapA :: forall sh v a b . (Vector v, VecElem v a, VecElem v b, Shape sh) =>
         (a -> b) -> Array sh v a -> Array sh v b
 mapA f a@(A t) = A $ mapT (shapeL a) f t
 
 -- | Combine the elements of two arrays.
 -- O(n) time.
 {-# INLINE zipWithA #-}
-zipWithA :: (Vector v, VecElem v a, VecElem v b, VecElem v c, Shape sh) =>
+zipWithA :: forall sh v a b c .
+            (Vector v, VecElem v a, VecElem v b, VecElem v c, Shape sh) =>
             (a -> b -> c) -> Array sh v a -> Array sh v b -> Array sh v c
 zipWithA f a@(A t) (A t') = A $ zipWithT (shapeL a) f t t'
 
 -- | Combine the elements of three arrays.
 -- O(n) time.
 {-# INLINE zipWith3A #-}
-zipWith3A :: (Vector v, VecElem v a, VecElem v b, VecElem v c, VecElem v d, Shape sh) =>
+zipWith3A :: forall sh v a b c d .
+             (Vector v, VecElem v a, VecElem v b, VecElem v c, VecElem v d,
+              Shape sh) =>
              (a -> b -> c -> d) -> Array sh v a -> Array sh v b -> Array sh v c -> Array sh v d
 zipWith3A f a@(A t) (A t') (A t'') = A $ zipWith3T (shapeL a) f t t' t''
 
@@ -271,7 +277,9 @@ transpose (A t) = A (transposeT is' t)
 -- All dimensions but the outermost, which the types check, are the same.
 -- O(n) time.
 {-# INLINE append #-}
-append :: (Vector v, VecElem v a, Shape sh, KnownNat m, KnownNat n, KnownNat (m+n)) =>
+append :: forall sh m n v a .
+          (Vector v, VecElem v a, Shape sh, KnownNat m, KnownNat n,
+           KnownNat (m+n)) =>
           Array (m ': sh) v a -> Array (n ': sh) v a -> Array (m+n ': sh) v a
 append a b = fromVector (vAppend (toVector a) (toVector b))
 
@@ -280,7 +288,8 @@ append a b = fromVector (vAppend (toVector a) (toVector b))
 -- same shape, which the types check.
 -- O(n) time.
 {-# INLINE ravel #-}
-ravel :: (Vector v, Vector v', VecElem v a, VecElem v' (Array sh v a)
+ravel :: forall sh s v v' a .
+         (Vector v, Vector v', VecElem v a, VecElem v' (Array sh v a)
          , Shape sh, KnownNat s) =>
          Array '[s] v' (Array sh v a) -> Array (s:sh) v a
 ravel = fromVector . vConcat . map toVector . toList
@@ -289,7 +298,8 @@ ravel = fromVector . vConcat . map toVector . toList
 -- I.e., @ravel . unravel == id@.
 -- O(n) time.
 {-# INLINE unravel #-}
-unravel :: (Vector v, Vector v', VecElem v a, VecElem v' (Array sh v a)
+unravel :: forall sh s v v' a .
+           (Vector v, Vector v', VecElem v a, VecElem v' (Array sh v a)
            , Shape sh, KnownNat s) =>
            Array (s:sh) v a -> Array '[s] v' (Array sh v a)
 unravel = rerank @1 scalar
@@ -384,21 +394,22 @@ rev a@(A t) = A (reverseT rs sh t)
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
 {-# INLINE reduce #-}
-reduce :: (Vector v, VecElem v a, Shape sh) =>
+reduce :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
           (a -> a -> a) -> a -> Array sh v a -> Array '[] v a
 reduce f z a@(A t) = A $ reduceT (shapeL a) f z t
 
 -- | Right fold across all elements of an array.
 {-# INLINE foldrA #-}
 foldrA
-  :: (Vector v, VecElem v a, Shape sh)
+  :: forall sh v a b . (Vector v, VecElem v a, Shape sh)
   => (a -> b -> b) -> b -> Array sh v a -> b
 foldrA f z a@(A t) = foldrT (shapeL a) f z t
 
 -- | Constrained version of 'traverse' for 'Array's.
 {-# INLINE traverseA #-}
 traverseA
-  :: (Vector v, VecElem v a, VecElem v b, Applicative f, Shape sh)
+  :: forall sh v a b f .
+     (Vector v, VecElem v a, VecElem v b, Applicative f, Shape sh)
   => (a -> f b) -> Array sh v a -> f (Array sh v b)
 traverseA f a@(A t) = A <$> traverseT (shapeL a) f t
 
@@ -411,32 +422,40 @@ instance (Shape sh, Vector v, VecElem v a, Arbitrary a) => Arbitrary (Array sh v
 
 -- | Sum of all elements.
 {-# INLINE sumA #-}
-sumA :: (Vector v, VecElem v a, Num a, Shape sh) => Array sh v a -> a
+sumA :: forall sh v a . (Vector v, VecElem v a, Num a, Shape sh) =>
+        Array sh v a -> a
 sumA a@(A t) = sumT (shapeL a) t
 
 -- | Product of all elements.
 {-# INLINE productA #-}
-productA :: (Vector v, VecElem v a, Num a, Shape sh) => Array sh v a -> a
+productA :: forall sh v a . (Vector v, VecElem v a, Num a, Shape sh) =>
+            Array sh v a -> a
 productA a@(A t) = productT (shapeL a) t
 
 -- | Maximum of all elements.
 {-# INLINE maximumA #-}
-maximumA :: (Vector v, VecElem v a, Ord a, Shape sh, 1 <= Size sh) => Array sh v a -> a
+maximumA :: forall sh v a .
+            (Vector v, VecElem v a, Ord a, Shape sh, 1 <= Size sh) =>
+            Array sh v a -> a
 maximumA a@(A t) = maximumT (shapeL a) t
 
 -- | Minimum of all elements.
 {-# INLINE minimumA #-}
-minimumA :: (Vector v, VecElem v a, Ord a, Shape sh, 1 <= Size sh) => Array sh v a -> a
+minimumA :: forall sh v a .
+            (Vector v, VecElem v a, Ord a, Shape sh, 1 <= Size sh) =>
+            Array sh v a -> a
 minimumA a@(A t) = minimumT (shapeL a) t
 
 -- | Test if the predicate holds for any element.
 {-# INLINE anyA #-}
-anyA :: (Vector v, VecElem v a, Shape sh) => (a -> Bool) -> Array sh v a -> Bool
+anyA :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
+        (a -> Bool) -> Array sh v a -> Bool
 anyA p a@(A t) = anyT (shapeL a) p t
 
 -- | Test if the predicate holds for all elements.
 {-# INLINE allA #-}
-allA :: (Vector v, VecElem v a, Shape sh) => (a -> Bool) -> Array sh v a -> Bool
+allA :: forall sh v a . (Vector v, VecElem v a, Shape sh) =>
+        (a -> Bool) -> Array sh v a -> Bool
 allA p a@(A t) = allT (shapeL a) p t
 
 -- | Put the dimensions of the argument into the specified dimensions,

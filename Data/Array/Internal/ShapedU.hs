@@ -105,7 +105,7 @@ rank = G.rank . unA
 
 -- | Index into an array.  Fails if the index is out of bounds.
 -- O(1) time.
-index :: (HasCallStack, Unbox a, KnownNat s) =>
+index :: forall s sh a . (HasCallStack, Unbox a, KnownNat s) =>
          Array (s:sh) a -> Int -> Array sh a
 index a = A . G.index (unA a)
 
@@ -122,7 +122,7 @@ fromList = A . G.fromList
 
 -- | Convert to a vector with the elements in the linearization order.
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).
-toVector :: (Unbox a, Shape sh) => Array sh a -> V.Vector a
+toVector :: forall sh a . (Unbox a, Shape sh) => Array sh a -> V.Vector a
 toVector = G.toVector . unA
 
 -- | Convert from a vector with the elements given in the linearization order.
@@ -137,7 +137,7 @@ fromVector = A . G.fromVector
 -- This is semantically an identity function, but can have big performance
 -- implications.
 -- O(n) or O(1) time.
-normalize :: (Unbox a, Shape sh) => Array sh a -> Array sh a
+normalize :: forall sh a . (Unbox a, Shape sh) => Array sh a -> Array sh a
 normalize = A . G.normalize . unA
 
 -- | Change the shape of an array.  Type error if the arrays have different number of elements.
@@ -174,17 +174,22 @@ constant = A . G.constant
 
 -- | Map over the array elements.
 -- O(n) time.
-mapA :: (Unbox a, Unbox b, Shape sh) => (a -> b) -> Array sh a -> Array sh b
+mapA :: forall sh a b . (Unbox a, Unbox b, Shape sh) =>
+        (a -> b) -> Array sh a -> Array sh b
 mapA f = A . G.mapA f . unA
 
 -- | Combine the elements of two arrays.
 -- O(n) time.
-zipWithA :: (Unbox a, Unbox b, Unbox c, Shape sh) => (a -> b -> c) -> Array sh a -> Array sh b -> Array sh c
+zipWithA :: forall sh a b c . (Unbox a, Unbox b, Unbox c, Shape sh) =>
+            (a -> b -> c) -> Array sh a -> Array sh b -> Array sh c
 zipWithA f a b = A $ G.zipWithA f (unA a) (unA b)
 
 -- | Combine the elements of three arrays.
 -- O(n) time.
-zipWith3A :: (Unbox a, Unbox b, Unbox c, Unbox d, Shape sh) => (a -> b -> c -> d) -> Array sh a -> Array sh b -> Array sh c -> Array sh d
+zipWith3A :: forall sh a b c d .
+             (Unbox a, Unbox b, Unbox c, Unbox d, Shape sh) =>
+             (a -> b -> c -> d) -> Array sh a -> Array sh b -> Array sh c
+             -> Array sh d
 zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 
 -- | Pad each dimension on the low and high side with the given value.
@@ -206,7 +211,8 @@ transpose = A . G.transpose @is . unA
 -- | Append two arrays along the outermost dimension.
 -- All dimensions but the outermost, which the types check, are the same.
 -- O(n) time.
-append :: (Unbox a, Shape sh, KnownNat m, KnownNat n, KnownNat (m+n)) =>
+append :: forall sh m n a .
+          (Unbox a, Shape sh, KnownNat m, KnownNat n, KnownNat (m+n)) =>
           Array (m ': sh) a -> Array (n ': sh) a -> Array (m+n ': sh) a
 append x y = A $ G.append (unA x) (unA y)
 
@@ -214,13 +220,17 @@ append x y = A $ G.append (unA x) (unA y)
 -- dimension of the result array.  All the arrays have the same shape, which
 -- the types check.
 -- O(n) time.
-ravel :: (Unbox a, Unbox (Array sh a), Unbox (G.Array sh V.Vector a), Shape sh, KnownNat s) =>
+ravel :: forall sh s a .
+         (Unbox a, Unbox (Array sh a), Unbox (G.Array sh V.Vector a),
+          Shape sh, KnownNat s) =>
          Array '[s] (Array sh a) -> Array (s:sh) a
 ravel = A . G.ravel . G.mapA unA . unA
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.
-unravel :: (Unbox a, Unbox (Array sh a), Unbox (G.Array sh V.Vector a), Shape sh, KnownNat s) =>
+unravel :: forall sh s a .
+           (Unbox a, Unbox (Array sh a), Unbox (G.Array sh V.Vector a),
+            Shape sh, KnownNat s) =>
            Array (s:sh) a -> Array '[s] (Array sh a)
 unravel = A . G.mapA A . G.unravel . unA
 
@@ -284,16 +294,18 @@ rev = A . G.rev @rs . unA
 -- | Reduce all elements of an array into a rank 0 array.
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
-reduce :: (Unbox a, Shape sh) => (a -> a -> a) -> a -> Array sh a -> Array '[] a
+reduce :: forall sh a . (Unbox a, Shape sh) =>
+          (a -> a -> a) -> a -> Array sh a -> Array '[] a
 reduce f z = A . G.reduce f z . unA
 
 -- | Constrained version of 'foldr' for Arrays.
-foldrA :: (Unbox a, Shape sh) => (a -> b -> b) -> b -> Array sh a -> b
+foldrA :: forall sh a b . (Unbox a, Shape sh) =>
+          (a -> b -> b) -> b -> Array sh a -> b
 foldrA f z = G.foldrA f z . unA
 
 -- | Constrained version of 'traverse' for Arrays.
 traverseA
-  :: (Unbox a, Unbox b, Applicative f, Shape sh)
+  :: forall sh a b f . (Unbox a, Unbox b, Applicative f, Shape sh)
   => (a -> f b) -> Array sh a -> f (Array sh b)
 traverseA f = fmap A . G.traverseA f . unA
 
@@ -305,22 +317,24 @@ instance (Shape sh, Arbitrary a, Unbox a) => Arbitrary (Array sh a) where arbitr
 -- | Sum of all elements.
 
 {-# INLINE sumA #-}
-sumA :: (Unbox a, Num a, Shape sh) => Array sh a -> a
+sumA :: forall sh a . (Unbox a, Num a, Shape sh) => Array sh a -> a
 sumA = G.sumA . unA
 
 -- | Product of all elements.
 {-# INLINE productA #-}
-productA :: (Unbox a, Num a, Shape sh) => Array sh a -> a
+productA :: forall sh a . (Unbox a, Num a, Shape sh) => Array sh a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
 {-# INLINE maximumA #-}
-maximumA :: (Unbox a, Ord a, Shape sh, 1 <= Size sh) => Array sh a -> a
+maximumA :: forall sh a . (Unbox a, Ord a, Shape sh, 1 <= Size sh) =>
+            Array sh a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
 {-# INLINE minimumA #-}
-minimumA :: (Unbox a, Ord a, Shape sh, 1 <= Size sh) => Array sh a -> a
+minimumA :: forall sh a . (Unbox a, Ord a, Shape sh, 1 <= Size sh) =>
+            Array sh a -> a
 minimumA = G.minimumA . unA
 
 -- | Test if the predicate holds for any element.
@@ -346,7 +360,7 @@ broadcast = A . G.broadcast @ds @sh' @sh . unA
 
 -- | Generate an array with a function that computes the value for each index.
 {-# INLINE generate #-}
-generate :: (Unbox a, Shape sh) => ([Int] -> a) -> Array sh a
+generate :: forall sh a . (Unbox a, Shape sh) => ([Int] -> a) -> Array sh a
 generate = A . G.generate
 
 -- | Iterate a function n times.

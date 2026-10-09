@@ -117,7 +117,8 @@ rank (A _ _) = valueOf @n
 -- | Index into an array.  Fails if the index is out of bounds.
 -- O(1) time.
 {-# INLINE index #-}
-index :: (Vector v, HasCallStack) => Array (1+n) v a -> Int -> Array n v a
+index :: forall n v a . (Vector v, HasCallStack) =>
+         Array (1+n) v a -> Int -> Array n v a
 index (A (s:ss) t) i | i < 0 || i >= s = error $ "index: out of bounds " ++ show (i, s)
                      | otherwise = A ss $ indexT t i
 index (A [] _) _ = error "index: violated contract: rank 0"
@@ -125,13 +126,13 @@ index (A [] _) _ = error "index: violated contract: rank 0"
 -- | Convert to a list with the elements in the linearization order.
 -- O(n) time.
 {-# INLINE toList #-}
-toList :: (Vector v, VecElem v a) => Array n v a -> [a]
+toList :: forall n v a . (Vector v, VecElem v a) => Array n v a -> [a]
 toList (A sh t) = toListT sh t
 
 -- | Convert to a vector with the elements in the linearization order.
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).
 {-# INLINE toVector #-}
-toVector :: (Vector v, VecElem v a) => Array n v a -> v a
+toVector :: forall n v a . (Vector v, VecElem v a) => Array n v a -> v a
 toVector (A sh t) = toVectorT sh t
 
 -- | Convert from a list with the elements given in the linearization order.
@@ -164,13 +165,15 @@ fromVector ss v | n /= l = error $ "fromVector: size mismatch " ++ show (n, l)
 -- implications.
 -- O(n) or O(1) time.
 {-# INLINE normalize #-}
-normalize :: (Vector v, VecElem v a, KnownNat n) => Array n v a -> Array n v a
+normalize :: forall n v a . (Vector v, VecElem v a, KnownNat n) =>
+             Array n v a -> Array n v a
 normalize a = fromVector (shapeL a) $ toVector a
 
 -- | Change the shape of an array.  Fails if the arrays have different number of elements.
 -- O(n) or O(1) time.
 {-# INLINE reshape #-}
-reshape :: forall n n' v a . (HasCallStack,Vector v, VecElem v a, KnownNat n, KnownNat n') =>
+reshape :: forall n' n v a .
+           (HasCallStack, Vector v, VecElem v a, KnownNat n, KnownNat n') =>
            ShapeL -> Array n v a -> Array n' v a
 reshape sh (A sh' t@(T ost oo v))
   | n /= n' = error $ "reshape: size mismatch " ++ show (sh, sh')
@@ -227,7 +230,7 @@ constant sh | badShape sh = error $ "constant: bad shape: " ++ show sh
 -- | Map over the array elements.
 -- O(n) time.
 {-# INLINE mapA #-}
-mapA :: (Vector v, VecElem v a, VecElem v b) =>
+mapA :: forall n v a b . (Vector v, VecElem v a, VecElem v b) =>
         (a -> b) -> Array n v a -> Array n v b
 mapA f (A s t) = A s (mapT s f t)
 
@@ -235,7 +238,8 @@ mapA f (A s t) = A s (mapT s f t)
 -- Fails if the shapes differ.
 -- O(n) time.
 {-# INLINE zipWithA #-}
-zipWithA :: (HasCallStack, Vector v, VecElem v a, VecElem v b, VecElem v c) =>
+zipWithA :: forall n v a b c .
+            (HasCallStack, Vector v, VecElem v a, VecElem v b, VecElem v c) =>
             (a -> b -> c) -> Array n v a -> Array n v b -> Array n v c
 zipWithA f (A s t) (A s' t') | s == s' = A s (zipWithT s f t t')
                              | otherwise = error $ "zipWithA: shape mismatch " ++ show (s, s')
@@ -244,7 +248,8 @@ zipWithA f (A s t) (A s' t') | s == s' = A s (zipWithT s f t t')
 -- Fails if the shapes differ.
 -- O(n) time.
 {-# INLINE zipWith3A #-}
-zipWith3A :: (HasCallStack, Vector v, VecElem v a, VecElem v b, VecElem v c,
+zipWith3A :: forall n v a b c d .
+             (HasCallStack, Vector v, VecElem v a, VecElem v b, VecElem v c,
               VecElem v d) =>
              (a -> b -> c -> d) -> Array n v a -> Array n v b -> Array n v c -> Array n v d
 zipWith3A f (A s t) (A s' t') (A s'' t'') | s == s' && s == s'' = A s (zipWith3T s f t t' t'')
@@ -282,7 +287,7 @@ transpose is (A sh t) | l > n = error "transpose: rank exceeded"
 -- Fails if either array has rank 0.
 -- O(n) time.
 {-# INLINE append #-}
-append :: (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
+append :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
           Array n v a -> Array n v a -> Array n v a
 append a@(A (sa:sh) _) b@(A (sb:sh') _) | sh == sh' =
   fromVector (sa+sb : sh) (vAppend (toVector a) (toVector b))
@@ -293,7 +298,8 @@ append _ _ = error "append: bad shape"
 -- dimensions differ.
 -- O(n) time.
 {-# INLINE concatOuter #-}
-concatOuter :: (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
+concatOuter :: forall n v a .
+               (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
                [Array n v a] -> Array n v a
 concatOuter [] = error "concatOuter: empty list"
 concatOuter as | any null shs = error "concatOuter: rank 0 array"
@@ -308,7 +314,8 @@ concatOuter as | any null shs = error "concatOuter: rank 0 array"
 -- and there must be at least one.
 -- O(n) time.
 {-# INLINE ravel #-}
-ravel :: (HasCallStack, Vector v, Vector v', VecElem v a,
+ravel :: forall n v v' a .
+         (HasCallStack, Vector v, Vector v', VecElem v a,
           VecElem v' (Array n v a), KnownNat (1+n)) =>
          Array 1 v' (Array n v a) -> Array (1+n) v a
 ravel aa =
@@ -322,7 +329,8 @@ ravel aa =
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.
 {-# INLINE unravel #-}
-unravel :: (Vector v, Vector v', VecElem v a, VecElem v' (Array n v a)) =>
+unravel :: forall n v v' a .
+           (Vector v, Vector v', VecElem v a, VecElem v' (Array n v a)) =>
            Array (1+n) v a -> Array 1 v' (Array n v a)
 unravel = rerank @1 scalar
 
@@ -340,7 +348,7 @@ unravel = rerank @1 scalar
 -- If the window parameter @ws = [w1,...,wk]@ and @wa = window ws a@ then
 -- @wa `index` i1 ... `index` ik == slice [(i1,w1),...,(ik,wk)] a@.
 {-# INLINE window #-}
-window :: forall n n' v a . (HasCallStack, Vector v, KnownNat n, KnownNat n') =>
+window :: forall n' n v a . (HasCallStack, Vector v, KnownNat n, KnownNat n') =>
           [Int] -> Array n v a -> Array n' v a
 window aws _ | valueOf @n' /= length aws + valueOf @n = error $ "window: rank mismatch " ++ show (valueOf @n' :: Int, length aws, valueOf @n :: Int)
 window aws (A ash (T ss o v))
@@ -359,7 +367,8 @@ window aws (A ash (T ss o v))
 -- Fails if the stride list is longer than the rank.
 -- O(1) time.
 {-# INLINE stride #-}
-stride :: (HasCallStack, Vector v) => [Int] -> Array n v a -> Array n v a
+stride :: forall n v a . (HasCallStack, Vector v) =>
+          [Int] -> Array n v a -> Array n v a
 stride ats (A ash (T ss o v)) = length rsh `seq`  -- check now
   A rsh (T (zipWith (*) (ats ++ repeat 1) ss) o v)
   where rsh = str ats ash
@@ -393,10 +402,10 @@ rotate k a
   f arr = let h:t = shapeL arr
               m = product t
               n = h * m
-              arr' = reshape @p @(p + 1) (1:h:t) arr
+              arr' = reshape @(p + 1) @p (1:h:t) arr
               repeated = stretchOuter (k + 1) arr'
-              flattened = reshape @(p + 1) @1 [(k + 1) * n] repeated
-              batched = window @1 @2 [n] flattened
+              flattened = reshape @1 @(p + 1) [(k + 1) * n] repeated
+              batched = window @2 @1 [n] flattened
               strided = stride [n + m] batched
           in rev [0] (reshape (k:h:t) strided)
 
@@ -452,7 +461,7 @@ ravelOuter name osh as
 -- Fails if the arrays differ in those /n/ outermost dimensions.
 -- O(n) time.
 {-# INLINE rerank2 #-}
-rerank2 :: forall n i o a b c v .
+rerank2 :: forall n i o v a b c .
            (HasCallStack, Vector v, VecElem v a, VecElem v b, VecElem v c,
             KnownNat n, KnownNat o, KnownNat (n+o), KnownNat (1+o)) =>
            (Array i v a -> Array i v b -> Array o v c) -> Array (n+i) v a -> Array (n+i) v b -> Array (n+o) v c
@@ -479,25 +488,26 @@ rev rs (A sh t) | all (\ r -> r >= 0 && r < n) rs = A sh (reverseT rs sh t)
 -- To reduce parts use 'rerank' and 'transpose' together with 'reduce'.
 -- O(n) time.
 {-# INLINE reduce #-}
-reduce :: (Vector v, VecElem v a) =>
+reduce :: forall n v a . (Vector v, VecElem v a) =>
           (a -> a -> a) -> a -> Array n v a -> Array 0 v a
 reduce f z (A sh t) = A [] $ reduceT sh f z t
 
 -- | Right fold across all elements of an array.
 {-# INLINE foldrA #-}
-foldrA :: (Vector v, VecElem v a) => (a -> b -> b) -> b -> Array n v a -> b
+foldrA :: forall n v a b . (Vector v, VecElem v a) =>
+          (a -> b -> b) -> b -> Array n v a -> b
 foldrA f z (A sh t) = foldrT sh f z t
 
 -- | Constrained version of 'traverse' for 'Array's.
 {-# INLINE traverseA #-}
 traverseA
-  :: (Vector v, VecElem v a, VecElem v b, Applicative f)
+  :: forall n v a b f . (Vector v, VecElem v a, VecElem v b, Applicative f)
   => (a -> f b) -> Array n v a -> f (Array n v b)
 traverseA f (A sh t) = A sh <$> traverseT sh f t
 
 -- | Check if all elements of the array are equal.
 {-# INLINE allSameA #-}
-allSameA :: (Vector v, VecElem v a, Eq a) => Array r v a -> Bool
+allSameA :: forall r v a . (Vector v, VecElem v a, Eq a) => Array r v a -> Bool
 allSameA (A sh t) = allSameT sh t
 
 instance (KnownNat r, Vector v, VecElem v a, Arbitrary a) => Arbitrary (Array r v a) where
@@ -508,36 +518,40 @@ instance (KnownNat r, Vector v, VecElem v a, Arbitrary a) => Arbitrary (Array r 
 
 -- | Sum of all elements.
 {-# INLINE sumA #-}
-sumA :: (Vector v, VecElem v a, Num a) => Array r v a -> a
+sumA :: forall r v a . (Vector v, VecElem v a, Num a) => Array r v a -> a
 sumA (A sh t) = sumT sh t
 
 -- | Product of all elements.
 {-# INLINE productA #-}
-productA :: (Vector v, VecElem v a, Num a) => Array r v a -> a
+productA :: forall r v a . (Vector v, VecElem v a, Num a) => Array r v a -> a
 productA (A sh t) = productT sh t
 
 -- | Maximum of all elements.
 -- Fails if the array is empty.
 {-# INLINE maximumA #-}
-maximumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array r v a -> a
+maximumA :: forall r v a . (HasCallStack, Vector v, VecElem v a, Ord a) =>
+            Array r v a -> a
 maximumA a@(A sh t) | size a > 0 = maximumT sh t
                     | otherwise  = error "maximumA: empty array"
 
 -- | Minimum of all elements.
 -- Fails if the array is empty.
 {-# INLINE minimumA #-}
-minimumA :: (HasCallStack, Vector v, VecElem v a, Ord a) => Array r v a -> a
+minimumA :: forall r v a . (HasCallStack, Vector v, VecElem v a, Ord a) =>
+            Array r v a -> a
 minimumA a@(A sh t) | size a > 0 = minimumT sh t
                     | otherwise  = error "minimumA: empty array"
 
 -- | Test if the predicate holds for any element.
 {-# INLINE anyA #-}
-anyA :: (Vector v, VecElem v a) => (a -> Bool) -> Array r v a -> Bool
+anyA :: forall r v a . (Vector v, VecElem v a) =>
+        (a -> Bool) -> Array r v a -> Bool
 anyA p (A sh t) = anyT sh p t
 
 -- | Test if the predicate holds for all elements.
 {-# INLINE allA #-}
-allA :: (Vector v, VecElem v a) => (a -> Bool) -> Array r v a -> Bool
+allA :: forall r v a . (Vector v, VecElem v a) =>
+        (a -> Bool) -> Array r v a -> Bool
 allA p (A sh t) = allT sh p t
 
 -- | Put the dimensions of the argument into the specified dimensions,
