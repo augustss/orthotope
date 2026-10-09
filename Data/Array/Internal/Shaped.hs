@@ -44,7 +44,7 @@ module Data.Array.Internal.Shaped(
   slice, rerank, rerank2, rev,
   reduce, foldrA, traverseA,
   allSameA,
-  sumA, productA, minimumA, maximumA,
+  sumA, productA, maximumA, minimumA,
   anyA, allA,
   broadcast,
   update,
