@@ -281,15 +281,20 @@ zipWith3A f (A s t) (A s' t') (A s'' t'') | s == s' && s == s'' = A s (zipWith3T
 -- | Pad each dimension on the low and high side with the given value.
 -- Fails if the padding list is longer than the rank or a padding is negative.
 -- O(n) time.
+-- With no padding, the result is the array itself, sharing its vector; 'force'
+-- copies it out.
 {-# INLINE pad #-}
 pad :: forall n a v . (HasCallStack, Vector v, VecElem v a) =>
        [(Int, Int)] -> a -> Array n v a -> Array n v a
-pad aps v (A ash at) | length aps > length ash =
-                         error $ "pad: rank mismatch "
-                                 ++ show (length aps, length ash)
-                     | any (\ (l, h) -> l < 0 || h < 0) aps =
-                         error $ "pad: negative padding " ++ show aps
-                     | otherwise = uncurry A $ padT v aps ash at
+pad aps v a@(A ash at) | length aps > length ash =
+                           error $ "pad: rank mismatch "
+                                   ++ show (length aps, length ash)
+                       | any (\ (l, h) -> l < 0 || h < 0) aps =
+                           error $ "pad: negative padding " ++ show aps
+                       | all (== (0, 0)) aps =
+                           a  -- no padding: the array itself
+                       | otherwise = A sh (padT v aps ash at)
+  where sh = zipWithLong2 (\ (l, h) s -> l + s + h) aps ash
 
 -- | Do an arbitrary array transposition.
 -- Fails if the transposition argument is not a permutation of the numbers
@@ -311,23 +316,30 @@ transpose is (A sh t) | l > n = error "transpose: rank exceeded"
 -- All dimensions, except the outermost, must be the same.
 -- Fails if either array has rank 0.
 -- O(n) time.
+-- Where one array's outer extent is 0, the result is the other itself, sharing
+-- its vector; 'force' copies it out.
 {-# INLINE append #-}
 append :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
           Array n v a -> Array n v a -> Array n v a
-append a@(A (sa:sh) _) b@(A (sb:sh') _) | sh == sh' =
-  fromVector (sa+sb : sh) (vAppend (toVector a) (toVector b))
+append a@(A (sa:sh) _) b@(A (sb:sh') _)
+  | sh == sh', sa == 0 = b  -- nothing to append to: the other array itself
+  | sh == sh', sb == 0 = a
+  | sh == sh' = fromVector (sa+sb : sh) (vAppend (toVector a) (toVector b))
 append _ _ = error "append: bad shape"
 
 -- | Concatenate a number of arrays into a single array.
 -- Fails if the list is empty, an array has rank 0 or any but the outer
 -- dimensions differ.
 -- O(n) time.
+-- Of one array, the result is that array itself, sharing its vector; 'force'
+-- copies it out.
 {-# INLINE concatOuter #-}
 concatOuter :: forall n v a .
                (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
                [Array n v a] -> Array n v a
 concatOuter [] = error "concatOuter: empty list"
 concatOuter as | any null shs = error "concatOuter: rank 0 array"
+               | [a] <- as = a  -- one array: the array itself
                | not $ allSame $ map tail shs =
                  error $ "concatOuter: non-conforming inner dimensions: " ++ show shs
                | otherwise = fromVector sh' $ vConcat $ map toVector as
@@ -338,6 +350,8 @@ concatOuter as | any null shs = error "concatOuter: rank 0 array"
 -- dimension of the result array.  All the arrays must have the same shape,
 -- and there must be at least one.
 -- O(n) time.
+-- Of one array, the result is a view of it, sharing its vector; 'force' copies
+-- it out.
 {-# INLINE ravel #-}
 ravel :: forall n v v' a .
          (HasCallStack, Vector v, Vector v', VecElem v a,
@@ -346,6 +360,7 @@ ravel :: forall n v v' a .
 ravel aa =
   case toList aa of
     [] -> error "ravel: empty array"
+    [A sh t] -> A (1 : sh) (insertUnitsT 0 1 t)  -- one array: a view of it
     as | not $ allSame shs -> error $ "ravel: non-conforming inner dimensions: " ++ show shs
        | otherwise -> fromVector sh' $ vConcat $ map toVector as
       where shs@(sh:_) = map shapeL as
@@ -408,6 +423,8 @@ stride ats (A ash (T ss o v)) = length rsh `seq`  -- check now
 -- E.g., if the array shape is @[2, 3, 2]@, d is 1, and k is 4,
 -- the resulting shape will be @[2, 4, 3, 2]@.
 -- Fails if k is negative.
+-- With k = 1, or along a dimension the array broadcasts, the result is a view
+-- of the array, sharing its vector; 'force' copies it out.
 {-# INLINABLE rotate #-}
 rotate :: forall d p v a.
           (HasCallStack, KnownNat d,
@@ -421,13 +438,20 @@ rotate :: forall d p v a.
           KnownNat (p + 1)
           ) =>
           Int -> Array (p + d) v a -> Array (p + d + 1) v a
-rotate k a@(A sh _)
+rotate k a@(A sh at)
   | k < 0 = error $ "rotate: dimension out of range or negative count "
-                    ++ show (valueOf @d :: Int, k, length sh)
+                    ++ show (d, k, length sh)
   | 0 `elem` sh' = A sh' $ emptyT sh'  -- no elements
-  | otherwise = rerank @d @p @(p + 1) f a
+  | k == 1 = A sh' (insertUnitsT d 1 at)  -- one rotation: a view of the array
+  -- Along a dimension of stride 0 every rotation equals the array, so the
+  -- result is a view, as with k = 1.
+  | 0 : _ <- drop d (strides at) = A sh' (insertUnitsT d 1 at)
+  -- Normalized, as rerank of dimension 0 returns f's result itself, a view
+  -- where reshape copied nothing.
+  | otherwise = normalize $ rerank @d @p @(p + 1) f a
  where
-  (osh, ish) = splitAt (valueOf @d) sh
+  d = valueOf @d
+  (osh, ish) = splitAt d sh
   sh' = osh ++ k : ish
   f :: Array p v a -> Array (p + 1) v a
   f arr = let h:t = shapeL arr
@@ -440,7 +464,7 @@ rotate k a@(A sh _)
               flattened = reshape @1 @(p + 1) [c * n] repeated
               batched = window @2 @1 [n] flattened
               strided = slice [(0, k)] (stride [n + m] batched)
-          in rev [0] (reshape (k:h:t) strided)
+          in reshape (k:h:t) (rev [0] strided)
 
 -- | Extract a slice of an array.
 -- The first argument is a list of (offset, length) pairs.
@@ -464,12 +488,18 @@ slice asl (A ash (T ats ao v)) = A rsh (T ats o v)
 -- The /n/ must not exceed the rank of the array, none of those /n/ dimensions
 -- may be empty, and the function's results must all have one shape.
 -- O(n) time.
+-- Over one outer index, the result is a view of the function's result,
+-- sharing its vector; 'force' copies it out.
 {-# INLINE rerank #-}
 rerank :: forall n i o v v' a b .
           (HasCallStack, Vector v', VecElem v' b
           , KnownNat n, KnownNat o, KnownNat (n+o)) =>
           (Array i v a -> Array o v' b) -> Array (n+i) v a -> Array (n+o) v' b
-rerank f (A sh t) =
+rerank f (A sh t)
+  | all (== 1) osh, [s] <- subArraysT osh t =
+    case f (A ish s) of  -- one subarray: a view of f's result
+      A rsh rt -> A (osh ++ rsh) (insertUnitsT 0 (length osh) rt)
+  | otherwise =
   ravelOuter "rerank" osh $
   map (f . A ish) $
   subArraysT osh t
@@ -493,12 +523,20 @@ ravelOuter name osh as
 -- may be empty, and the function's results must all have one shape.
 -- Fails if the arrays differ in those /n/ outermost dimensions.
 -- O(n) time.
+-- Over one outer index, the result is a view of the function's result,
+-- sharing its vector; 'force' copies it out.
 {-# INLINE rerank2 #-}
 rerank2 :: forall n i o v a b c .
            (HasCallStack, Vector v, VecElem v c,
             KnownNat n, KnownNat o, KnownNat (n+o)) =>
            (Array i v a -> Array i v b -> Array o v c) -> Array (n+i) v a -> Array (n+i) v b -> Array (n+o) v c
 rerank2 f (A sha ta) (A shb tb) | take n sha /= take n shb = error "rerank2: shape mismatch"
+                                | all (== 1) osh, [sa] <- subArraysT osh ta,
+                                  [sb] <- subArraysT osh tb =
+                                  -- one subarray each: a view of f's result
+                                  case f (A isha sa) (A ishb sb) of
+                                    A rsh rt -> A (osh ++ rsh)
+                                      (insertUnitsT 0 (length osh) rt)
                                 | otherwise =
   ravelOuter "rerank2" osh $
   zipWith (\ a b -> f (A isha a) (A ishb b))

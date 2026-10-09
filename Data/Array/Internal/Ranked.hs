@@ -220,6 +220,8 @@ zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 -- | Pad each dimension on the low and high side with the given value.
 -- Fails if the padding list is longer than the rank or a padding is negative.
 -- O(n) time.
+-- With no padding, the result is the array itself, sharing its vector; 'force'
+-- copies it out.
 pad :: forall n a . (HasCallStack) =>
        [(Int, Int)] -> a -> Array n a -> Array n a
 pad ps v = A . G.pad ps v . unA
@@ -236,6 +238,8 @@ transpose is = A . G.transpose is . unA
 -- All dimensions, except the outermost, must be the same.
 -- Fails if either array has rank 0.
 -- O(n) time.
+-- Where one array's outer extent is 0, the result is the other itself, sharing
+-- its vector; 'force' copies it out.
 append :: (HasCallStack, KnownNat n) => Array n a -> Array n a -> Array n a
 append x y = A $ G.append (unA x) (unA y)
 
@@ -243,6 +247,8 @@ append x y = A $ G.append (unA x) (unA y)
 -- Fails if the list is empty, an array has rank 0 or any but the outer
 -- dimensions differ.
 -- O(n) time.
+-- Of one array, the result is that array itself, sharing its vector; 'force'
+-- copies it out.
 concatOuter :: (HasCallStack, KnownNat n) => [Array n a] -> Array n a
 concatOuter = A . G.concatOuter . coerce
 
@@ -250,6 +256,8 @@ concatOuter = A . G.concatOuter . coerce
 -- dimension of the result array.  All the arrays must have the same shape,
 -- and there must be at least one.
 -- O(n) time.
+-- Of one array, the result is a view of it, sharing its vector; 'force' copies
+-- it out.
 ravel :: (HasCallStack, KnownNat (1+n)) =>
          Array 1 (Array n a) -> Array (1+n) a
 ravel = A . G.ravel . G.mapA unA . unA
@@ -284,6 +292,8 @@ stride ws = A . G.stride ws . unA
 -- E.g., if the array shape is @[2, 3, 2]@, d is 1, and k is 4,
 -- the resulting shape will be @[2, 4, 3, 2]@.
 -- Fails if k is negative.
+-- With k = 1, or along a dimension the array broadcasts, the result is a view
+-- of the array, sharing its vector; 'force' copies it out.
 rotate :: forall d p a.
           (HasCallStack, KnownNat d,
           1 <= p,  -- d is a dimension of the array
@@ -311,6 +321,8 @@ slice ss = A . G.slice ss . unA
 -- The /n/ must not exceed the rank of the array, none of those /n/ dimensions
 -- may be empty, and the function's results must all have one shape.
 -- O(n) time.
+-- Over one outer index, the result is a view of the function's result,
+-- sharing its vector; 'force' copies it out.
 rerank :: forall n i o a b .
           (HasCallStack, KnownNat n, KnownNat o, KnownNat (n+o)) =>
           (Array i a -> Array o b) -> Array (n+i) a -> Array (n+o) b
@@ -322,6 +334,8 @@ rerank f = A . G.rerank (unA . f . A) . unA
 -- may be empty, and the function's results must all have one shape.
 -- Fails if the arrays differ in those /n/ outermost dimensions.
 -- O(n) time.
+-- Over one outer index, the result is a view of the function's result,
+-- sharing its vector; 'force' copies it out.
 rerank2 :: forall n i o a b c .
            (HasCallStack, KnownNat n, KnownNat o, KnownNat (n+o)) =>
            (Array i a -> Array i b -> Array o c) -> Array (n+i) a -> Array (n+i) b -> Array (n+o) c

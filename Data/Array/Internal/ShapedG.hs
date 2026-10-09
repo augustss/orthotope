@@ -269,11 +269,14 @@ zipWith3A f a@(A t) (A t') (A t'') = A $ zipWith3T (shapeL a) f t t' t''
 
 -- | Pad each dimension on the low and high side with the given value.
 -- O(n) time.
+-- With no padding, the result is the array itself, sharing its vector; 'force'
+-- copies it out.
 {-# INLINE pad #-}
 pad :: forall ps sh' sh a v .
        (Vector v, VecElem v a, Padded ps sh sh', Shape sh) =>
        a -> Array sh v a -> Array sh' v a
-pad v a@(A at) = A $ snd $ padT v aps ash at
+pad v a@(A at) | all (== (0, 0)) aps = A at  -- no padding: the array itself
+               | otherwise = A $ padT v aps ash at
   where ash = shapeL a
         aps = padded (Proxy :: Proxy ps) (Proxy :: Proxy sh)
 
@@ -295,23 +298,33 @@ transpose (A t) = A (transposeT is' t)
 -- | Append two arrays along the outermost dimension.
 -- All dimensions but the outermost, which the types check, are the same.
 -- O(n) time.
+-- Where one array's outer extent is 0, the result is the other itself, sharing
+-- its vector; 'force' copies it out.
 {-# INLINE append #-}
 append :: forall sh m n v a .
           (Vector v, VecElem v a, Shape sh, KnownNat m, KnownNat n,
            KnownNat (m+n)) =>
           Array (m ': sh) v a -> Array (n ': sh) v a -> Array (m+n ': sh) v a
-append a b = fromVector (vAppend (toVector a) (toVector b))
+append a@(A ta) b@(A tb)
+  -- nothing to append to: the other array itself
+  | valueOf @m == (0 :: Int) = A tb
+  | valueOf @n == (0 :: Int) = A ta
+  | otherwise = fromVector (vAppend (toVector a) (toVector b))
 
 -- | Turn a rank-1 array of arrays into a single array by making the outer array
 -- into the outermost dimension of the result array.  All the arrays have the
 -- same shape, which the types check.
 -- O(n) time.
+-- Of one array, the result is a view of it, sharing its vector; 'force' copies
+-- it out.
 {-# INLINE ravel #-}
 ravel :: forall sh s v v' a .
          (Vector v, Vector v', VecElem v a, VecElem v' (Array sh v a)
          , Shape sh, KnownNat s) =>
          Array '[s] v' (Array sh v a) -> Array (s:sh) v a
-ravel = fromVector . vConcat . map toVector . toList
+ravel aa = case toList aa of
+  [A t] -> A (insertUnitsT 0 1 t)  -- one array: a view of it
+  as -> fromVector $ vConcat $ map toVector as
 
 -- | Turn an array into a nested array, this is the inverse of 'ravel'.
 -- I.e., @ravel . unravel == id@.
@@ -368,12 +381,18 @@ slice (A (T ts o v)) = A (T ts (o+i) v)
 -- the results into an array with the same /n/ outermost dimensions.
 -- The /n/, which the types check, does not exceed the rank of the array.
 -- O(n) time.
+-- Over one outer index, the result is a view of the function's result,
+-- sharing its vector; 'force' copies it out.
 {-# INLINE rerank #-}
 rerank :: forall n i o sh v v' a b .
           (Vector v', VecElem v' b,
            Drop n sh ~ i, Shape sh, KnownNat n, Shape o, Shape (Take n sh ++ o)) =>
           (Array i v a -> Array o v' b) -> Array sh v a -> Array (Take n sh ++ o) v' b
-rerank f a@(A t) =
+rerank f a@(A t)
+  | all (== 1) osh, [s] <- subArraysT osh t =
+    case f (A s) of  -- one subarray: a view of f's result
+      A rt -> A (insertUnitsT 0 (length osh) rt)
+  | otherwise =
   fromVector $
   vConcat $
   map (toVector . f . A) $
@@ -384,6 +403,8 @@ rerank f a@(A t) =
 -- the results into an array with the same /n/ outermost dimensions.
 -- The /n/, which the types check, does not exceed the rank of each array.
 -- O(n) time.
+-- Over one outer index, the result is a view of the function's result,
+-- sharing its vector; 'force' copies it out.
 {-# INLINE rerank2 #-}
 rerank2 :: forall n i1 i2 o sh1 sh2 r v a b c .
            (Vector v, VecElem v c,
@@ -391,7 +412,11 @@ rerank2 :: forall n i1 i2 o sh1 sh2 r v a b c .
             Take n sh1 ~ r, Take n sh2 ~ r,
             KnownNat n, Shape o, Shape (r ++ o)) =>
            (Array i1 v a -> Array i2 v b -> Array o v c) -> Array sh1 v a -> Array sh2 v b -> Array (r ++ o) v c
-rerank2 f aa@(A ta) (A tb) =
+rerank2 f aa@(A ta) (A tb)
+  | all (== 1) osh, [sa] <- subArraysT osh ta, [sb] <- subArraysT osh tb =
+    case f (A sa) (A sb) of  -- one subarray each: a view of f's result
+      A rt -> A (insertUnitsT 0 (length osh) rt)
+  | otherwise =
   fromVector $
   vConcat $
   zipWith (\ a b -> toVector $ f (A a) (A b))

@@ -90,10 +90,12 @@ the function whose contract it is and says `violated contract`.
 
 A view, such as `index`, `slice` or `transpose` makes, shares its argument's
 vector, and so can `toVector` and `normalize` where the elements fill one part
-of the vector in order. Such an array keeps the vector it shares alive,
-the elements outside it included, unevaluated as they are and with whatever they
-reference: `force` copies the array's own elements into a vector of their own,
-and in the boxed modules `rnf` evaluates only those.
+of the vector in order, and an operation that returns its argument or a part
+of it, such as `pad` with no padding or `concatOuter` of one array. Such
+an array keeps the vector it shares alive, the elements outside it included,
+unevaluated as they are and with whatever they reference: `force` copies
+the array's own elements into a vector of their own, and in the boxed modules
+`rnf` evaluates only those.
 
 ### Examples using `Dynamic`
 

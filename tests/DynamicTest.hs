@@ -293,6 +293,30 @@ test = testGroup "Dynamic" $
                                  (window [3,3] a6)
       window_2 = assertThrowsIn "2" "window" (window [3,6] a6)
       window_3 = assertThrowsIn "3" "window" (window [3,3,3] a6)
+      -- An operation that returns its argument or a view of a part of it
+      -- shares the array under the argument's vector, which force copies
+      -- out.  The vector itself is a record, and on GHC 9.0.2 and 9.2.8
+      -- update and rotate return a different one.
+      sharing_1 = do
+        assertEqual "shares" (replicate 10 True)
+          [ shares (pad [(0,0),(0,0)] 0 a1)
+          , shares (append a1 (fromList [0,3] []))
+          , shares (append (fromList [0,3] []) a1), shares (concatOuter [a1])
+          , shares (update a1 [])
+          , shares (ravel (fromList [1] [a1]))
+          , shares (rerank 1 id (reshape [1,2,3] a1))
+          , shares (rerank2 1 (\ x _ -> x) (reshape [1,2,3] a1)
+                            (reshape [1,2,3] a1))
+          , shares (rotate 0 1 a1), not (shares (force a1)) ]
+        assertEqual "elements" (replicate 6 (toList a1))
+          [ toList (ravel (fromList [1] [a1]))
+          , toList (rerank 1 id (reshape [1,2,3] a1))
+          , toList (rotate 0 1 a1), toList (rotate 1 1 a1)
+          , toList (pad [(0,0)] 0 a1), toList (force a1) ]
+        assertEqual "shapes" [[1,2,3], [1,2,3], [2,1,3]]
+          [shapeL (ravel (fromList [1] [a1])), shapeL (rotate 0 1 a1),
+           shapeL (rotate 1 1 a1)]
+        where shares b = sameStorage (valuesOf b) (valuesOf a1)
       -- maximumA and minimumA fail on an empty array.
       maximumA_empty = do
         assertThrowsIn "max" "maximumA"
@@ -511,6 +535,7 @@ test = testGroup "Dynamic" $
         , testCase "window_1" window_1
         , testCase "window_2" window_2
         , testCase "window_3" window_3
+        , testCase "sharing_1" sharing_1
         , testCase "maximumA_empty" maximumA_empty
         , testCase "stride_1" stride_1
         , testCase "stride_2" stride_2
