@@ -29,7 +29,7 @@
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UndecidableInstances #-}
 module Data.Array.Internal.RankedS(
-  Array(..), Vector, ShapeL, Unbox,
+  Array(..), Vector, ShapeL, V.Storable, Unbox,
   size, shapeL, rank,
   toList, fromList, toVector, fromVector,
   normalize, force,

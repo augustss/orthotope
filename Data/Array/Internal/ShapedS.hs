@@ -29,8 +29,9 @@
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UndecidableInstances #-}
 module Data.Array.Internal.ShapedS(
-  Array(..), Shape(..), Size, Rank, Vector, ShapeL, Unbox,
+  Array(..), Shape(..), Size, Rank, Vector, ShapeL, V.Storable, Unbox,
   Window, Stride, Permute, Permutation, ValidDims,
+  Broadcast,
   size, shapeL, rank,
   toList, fromList, toVector, fromVector,
   normalize, force,
