@@ -146,9 +146,9 @@ toVector (A sh t) = toVectorT sh t
 fromList :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
             ShapeL -> [a] -> Array n v a
 fromList ss vs | badShape ss = error $ "fromList: bad shape " ++ show ss
-               | n /= l = error $ "fromList: size mismatch " ++ show (ss, l)
                | length ss /= natT @n =
                    error $ "fromList: rank mismatch " ++ show (ss, natT @n)
+               | n /= l = error $ "fromList: size mismatch " ++ show (ss, l)
                | otherwise = A ss $ T st 0 $ vFromListN l vs
   where n : st = getStridesT ss
         l = length vs
@@ -161,9 +161,9 @@ fromList ss vs | badShape ss = error $ "fromList: bad shape " ++ show ss
 fromVector :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
               ShapeL -> v a -> Array n v a
 fromVector ss v | badShape ss = error $ "fromVector: bad shape " ++ show ss
-                | n /= l = error $ "fromVector: size mismatch " ++ show (ss, l)
                 | length ss /= natT @n =
                     error $ "fromVector: rank mismatch " ++ show (ss, natT @n)
+                | n /= l = error $ "fromVector: size mismatch " ++ show (ss, l)
                 | otherwise = A ss $ T st 0 v
   where n : st = getStridesT ss
         l = vLength v
@@ -201,9 +201,9 @@ reshape :: forall n' n v a .
            ShapeL -> Array n v a -> Array n' v a
 reshape sh (A sh' t@(T ost oo v))
   | badShape sh = error $ "reshape: bad shape " ++ show sh
-  | n /= n' = error $ "reshape: size mismatch " ++ show (sh, sh')
   | length sh /= natT @n' =
       error $ "reshape: rank mismatch " ++ show (sh, natT @n')
+  | n /= n' = error $ "reshape: size mismatch " ++ show (sh, sh')
   | vLength v == 1 = A sh $ T (map (const 0) sh) 0 v  -- Fast special case for singleton vector
   | Just nst <- simpleReshape ost sh' sh = A sh $ T nst oo v
   | otherwise = A sh $ T st 0 $ toVectorT sh' t

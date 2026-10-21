@@ -83,6 +83,28 @@ test = testGroup "Ranked" $
                                   (fromList [] [1,2] :: Array 0 Int)
       fromList_2 = assertThrowsIn "sh" "fromList"
                                   (fromList [4,5] [1,2] :: Array 2 Int)
+      -- A shape of another rank than the type's fails.
+      rankCheck_1 = do
+        assertThrowsIn "fromList" "fromList"
+                       (fromList [2,3] [1..6] :: Array 1 Int)
+        assertThrowsIn "fromVector" "fromVector"
+                       (fromVector [2,3] (V.fromList [1..6]) :: Array 1 Int)
+        assertThrowsIn "reshape" "reshape" (reshape [6] a1 :: Array 2 Int)
+        assertThrowsIn "constant" "constant" (constant [2,3] 1 :: Array 1 Int)
+        assertThrowsIn "generate" "generate"
+                       (generate [2] (const 0) :: Array 2 Int)
+        assertThrowsIn "broadcast" "broadcast"
+                       (broadcast [0] [2,3] (fromList [2] [1,2] :: Array 1 Int)
+                          :: Array 1 Int)
+        assertThrowsIn "window" "window" (window [2] a1 :: Array 4 Int)
+      -- A shape wrong in both its rank and its size is reported for its rank.
+      rankCheck_2 = do
+        assertThrowsWith "fromList" "fromList: rank mismatch ([2,3],1)"
+                         (fromList [2,3] [1..5] :: Array 1 Int)
+        assertThrowsWith "fromVector" "fromVector: rank mismatch ([2,3],1)"
+                         (fromVector [2,3] (V.fromList [1..5]) :: Array 1 Int)
+        assertThrowsWith "reshape" "reshape: rank mismatch ([5],2)"
+                         (reshape [5] a1 :: Array 2 Int)
       fromVector_1 = assertEqual "1" a1 (fromVector [2,3] $ V.fromList [1..6])
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector [2, 3] (V.fromList [1 .. 5])
@@ -539,6 +561,8 @@ test = testGroup "Ranked" $
         , testCase "toVector_2" toVector_2
         , testCase "fromList_1" fromList_1
         , testCase "fromList_2" fromList_2
+        , testCase "rankCheck_1" rankCheck_1
+        , testCase "rankCheck_2" rankCheck_2
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
         , testCase "normalize_1" normalize_1
