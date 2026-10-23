@@ -149,10 +149,11 @@ toVector a@(A t) = toVectorT (shapeL a) t
 {-# INLINE fromList #-}
 fromList :: forall sh v a . (HasCallStack, Vector v, VecElem v a, Shape sh) =>
             [a] -> Array sh v a
-fromList vs | n /= l = error $ "fromList: size mismatch " ++ show (ss, l)
-            | otherwise = A $ T st 0 $ vFromListN l vs
+fromList vs = case vFromListExactN n vs of
+                Right v -> A $ T st 0 v
+                Left m -> error $ "fromList: size mismatch "
+                                  ++ showShapeLength ss n m
   where n : st = getStridesT ss
-        l = length vs
         ss = shapeP (Proxy :: Proxy sh)
 
 -- | Convert from a vector with the elements given in the linearization order.

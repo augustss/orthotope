@@ -47,6 +47,12 @@ import Text.PrettyPrint.HughesPJClass
 
 {- HLINT ignore "Reduce duplication" -}
 
+-- | How a list's length differs from the number of elements
+-- 'vFromListExactN' was given.
+data LengthMismatch = TooShort Int  -- ^ The list is shorter, of this length.
+                    | TooLong  -- ^ The list is longer.
+  deriving (Eq, Show)
+
 -- The underlying storage of values must be an instance of Vector.
 -- For some types, like unboxed vectors, we require an extra
 -- constraint on the elements, which VecElem allows you to express.
@@ -82,6 +88,17 @@ class Vector v where
   vAny      :: (VecElem v a) => (a -> Bool) -> v a -> Bool
 
   vFromListN n = vFromList . take n
+
+  -- | The list's elements in a vector where the list has exactly the given
+  -- number of them, and otherwise how its length differs, the list walked
+  -- no further than one element past that number.
+  vFromListExactN :: (VecElem v a) => Int -> [a] -> Either LengthMismatch (v a)
+  -- Split at n, not taken to n + 1, which wraps at maxBound.
+  vFromListExactN n xs = case splitAt n xs of
+    (ys, rest) | l < n -> Left (TooShort l)
+               | null rest -> Right (vFromListN n ys)
+               | otherwise -> Left TooLong
+      where !l = length ys
 
   -- | The vector with its elements in storage of its own, so that it keeps
   -- alive no longer vector, as a slice of one does.  It can copy a vector that
@@ -585,6 +602,13 @@ broadcastT bc (T ats o v) = T (go bc ats) o v
           error $
             "broadcastT: violated contract: fewer strides than dimensions "
             ++ "not broadcast " ++ show (bc, ats)
+
+-- | A shape and how a list's length differs from the shape's size of n,
+-- as 'vFromListExactN' gives it, for an error of fromList: a longer list
+-- reads "more than n".
+showShapeLength :: ShapeL -> Int -> LengthMismatch -> String
+showShapeLength sh n TooLong = "(" ++ show sh ++ ",more than " ++ show n ++ ")"
+showShapeLength sh _ (TooShort l) = show (sh, l)
 
 -- | Whether no element of the list occurs in it twice.
 allDistinct :: [Int] -> Bool

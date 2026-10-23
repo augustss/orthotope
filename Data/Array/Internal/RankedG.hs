@@ -148,10 +148,11 @@ fromList :: forall n v a . (HasCallStack, Vector v, VecElem v a, KnownNat n) =>
 fromList ss vs | badShape ss = error $ "fromList: bad shape " ++ show ss
                | length ss /= natT @n =
                    error $ "fromList: rank mismatch " ++ show (ss, natT @n)
-               | n /= l = error $ "fromList: size mismatch " ++ show (ss, l)
-               | otherwise = A ss $ T st 0 $ vFromListN l vs
+               | otherwise = case vFromListExactN n vs of
+                   Right v -> A ss $ T st 0 v
+                   Left m -> error $ "fromList: size mismatch "
+                                     ++ showShapeLength ss n m
   where n : st = getStridesT ss
-        l = length vs
 
 -- | Convert from a vector with the elements given in the linearization order.
 -- Fails if the given shape does not have the same number of elements as the

@@ -83,6 +83,11 @@ test = testGroup "Ranked" $
                                   (fromList [] [1,2] :: Array 0 Int)
       fromList_2 = assertThrowsIn "sh" "fromList"
                                   (fromList [4,5] [1,2] :: Array 2 Int)
+      -- A list longer than the shape fails, counted no further than one past
+      -- it.
+      fromList_3 = assertThrowsWith "3"
+                                    "fromList: size mismatch ([3],more than 3)"
+                                    (fromList [3] [1 ..] :: Array 1 Int)
       -- A shape of another rank than the type's fails.
       rankCheck_1 = do
         assertThrowsIn "fromList" "fromList"
@@ -561,6 +566,7 @@ test = testGroup "Ranked" $
         , testCase "toVector_2" toVector_2
         , testCase "fromList_1" fromList_1
         , testCase "fromList_2" fromList_2
+        , testCase "fromList_3" fromList_3
         , testCase "rankCheck_1" rankCheck_1
         , testCase "rankCheck_2" rankCheck_2
         , testCase "fromVector_1" fromVector_1
