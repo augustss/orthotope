@@ -354,6 +354,7 @@ test = testGroup "Shaped" $
                               (rev @'[1] a1)
       rev_2 = assertEqual "2" (fromList [6,5,4,3,2,1])
                               (rev @[0,1] a1)
+      rev_4 = assertWhnfThrowsIn "4" "rev" (rev @'[0, 0] a1)
       withShapeP_1 = assertThrowsIn "1" "withShapeP"
                                     (withShapeP [-1] (\ _ -> ()))
       withShape_1 = assertThrowsIn "1" "withShape" (withShape [-1] ())
@@ -530,6 +531,7 @@ test = testGroup "Shaped" $
         , testCase "rerank2_1" rerank2_1
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
+        , testCase "rev_4" rev_4
         , testCase "withShapeP_1" withShapeP_1
         , testCase "withShape_1" withShape_1
         , testCase "sizeP_1" sizeP_1

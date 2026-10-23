@@ -226,7 +226,7 @@ genLayout = do
 genBadOp :: [Int] -> Gen Op
 genBadOp sh = oneof $
   [ Transpose <$> shuffle [0 .. r]
-  , do ds <- sublistOf [0 .. r - 1]; d <- elements [-1, r];
+  , do ds <- sublistOf [0 .. r - 1]; d <- elements (-1 : r : ds);
          Rev <$> shuffle (d : ds)
   , Slice . (++ [(0, 0)]) <$> mapM okSlice sh
   , Stride . (++ [1]) <$> okStrides sh
