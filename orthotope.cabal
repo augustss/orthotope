@@ -101,7 +101,7 @@ test-suite tests
     deepseq,
     orthotope,
     primitive,
-    vector,
+    vector                     >= 0.13.2,
     QuickCheck,
     HUnit                      >= 1.6.2 && < 1.7,
     test-framework             >= 0.8.2 && < 0.9,

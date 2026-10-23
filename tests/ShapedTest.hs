@@ -34,6 +34,7 @@ import Data.Word (Word8)
 import Test.Framework (Test, testGroup)
 import Test.Framework.Providers.HUnit (testCase)
 import Test.HUnit (assertEqual)
+import Text.Read (readMaybe)
 import Views
   (Owns (..), assertThrowsIn, assertThrowsWith, assertWhnfThrowsIn)
 
@@ -54,6 +55,10 @@ test = testGroup "Shaped" $
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
       rank_2 = assertEqual "2" 2 (rank a2)
+      -- Foldable's length and null.
+      foldable_1 = assertEqual "1" (6, False, 0, True)
+                                   (length a1, null a1, length e, null e)
+        where e = (fromList [] :: Array [2,0] Int)
       index_1 = assertEqual "1" (fromList [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [4]) (a2 `index` 0 `index` 1)
@@ -98,6 +103,12 @@ test = testGroup "Shaped" $
       fromVector_2 = assertThrowsIn "2" "fromVector"
                                     (fromVector (V.fromList [1..5])
                                        :: Array [2,3] Int)
+      -- Read rejects a shape other than the type's, and a list of another size.
+      read_1 = do
+        assertEqual "shape" (Nothing :: Maybe (Array [2,3] Int))
+                            (readMaybe "fromList @[3,2] [1,2,3,4,5,6]")
+        assertEqual "size" (Nothing :: Maybe (Array [2,3] Int))
+                           (readMaybe "fromList @[2,3] [1,2,3]")
       normalize_1 = assertEqual "1" a1 (normalize a1)
       -- toVector of a row is a slice of the whole vector, which normalize
       -- keeps, as it keeps a normal array and one whose dimension of extent 1
@@ -363,6 +374,7 @@ test = testGroup "Shaped" $
       withShapeP_1 = assertThrowsIn "1" "withShapeP"
                                     (withShapeP [-1] (\ _ -> ()))
       withShape_1 = assertThrowsIn "1" "withShape" (withShape [-1] ())
+      withShape_2 = assertEqual "2" (7 :: Int) (withShape [2, 3] 7)
       -- A shape of exactly maxBound elements passes the check, in one extent
       -- and as a product.
       sizeP_1 = assertEqual "1" [maxBound, maxBound]
@@ -466,6 +478,7 @@ test = testGroup "Shaped" $
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
         , testCase "rank_2" rank_2
+        , testCase "foldable_1" foldable_1
         , testCase "index_1" index_1
         , testCase "index_2" index_2
         , testCase "index_3" index_3
@@ -484,6 +497,7 @@ test = testGroup "Shaped" $
         , testCase "fromList_5" fromList_5
         , testCase "fromVector_1" fromVector_1
         , testCase "fromVector_2" fromVector_2
+        , testCase "read_1" read_1
         , testCase "normalize_1" normalize_1
         , testCase "normalize_2" normalize_2
         , testCase "reshape_1" reshape_1
@@ -540,6 +554,7 @@ test = testGroup "Shaped" $
         , testCase "rev_4" rev_4
         , testCase "withShapeP_1" withShapeP_1
         , testCase "withShape_1" withShape_1
+        , testCase "withShape_2" withShape_2
         , testCase "sizeP_1" sizeP_1
         , testCase "shapeRule_1" shapeRule_1
         , testCase "listP_1" listP_1

@@ -258,6 +258,17 @@ test = testGroup "RankedU" $
       stride_2 = assertThrowsIn "2" "stride" (stride [1,2,2] a1)
       stride_3 = assertThrowsIn "3" "stride" (stride [0] a1)
       stride_4 = assertThrowsIn "4" "stride" (stride [-1] a1)
+      rotate_1 = assertEqual "1" (fromList [2, 4, 3, 2]
+                                     [1, 2, 3, 4, 5, 6,
+                                      5, 6, 1, 2, 3, 4,
+                                      3, 4, 5, 6, 1, 2,
+                                      1, 2, 3, 4, 5, 6,
+                                      7, 8, 9, 10, 11, 12,
+                                      11, 12, 7, 8, 9, 10,
+                                      9, 10, 11, 12, 7, 8,
+                                      7, 8, 9, 10, 11, 12] :: Array 4 Int)
+                           (rotate @1 4
+                              (fromList [2, 3, 2] [1 .. 12] :: Array 3 Int))
       slice_1 = assertEqual "1" (fromList [2,2,1] [8,12,20,24])
                                 (slice [(0,2),(1,2),(3,1)] a5)
       slice_2 = assertThrowsIn "2" "slice" (slice [(0,0)] a4)
@@ -368,6 +379,7 @@ test = testGroup "RankedU" $
         , testCase "stride_2" stride_2
         , testCase "stride_3" stride_3
         , testCase "stride_4" stride_4
+        , testCase "rotate_1" rotate_1
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
         , testCase "slice_3" slice_3

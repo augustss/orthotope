@@ -36,14 +36,27 @@ import Test.QuickCheck
    vectorOf, (.&&.), (===))
 import Text.Read (readMaybe)
 import Views
-  ( Owns (..), View (..), assertThrowsIn, assertThrowsWith, failsWith
-  , genRawView, mkView, testPropertyN, valuesG )
+  ( Owns (..), View (..), assertThrowsIn, assertThrowsWith, assertWhnfThrowsIn
+  , failsWith, genRawView, mkView, testPropertyN, valuesG )
 
 -- An Eq whose == evaluates neither argument.
 data L = L deriving Show
 
 instance Eq L where
   _ == _ = True
+
+-- A number whose 1 fails when evaluated, which tells an element stored
+-- evaluated from one stored as a thunk.
+newtype OneFails = OneFails Int
+
+instance Num OneFails where
+  fromInteger 1 = error "1 evaluated"
+  fromInteger i = OneFails (fromInteger i)
+  OneFails x + OneFails y = OneFails (x + y)
+  OneFails x * OneFails y = OneFails (x * y)
+  abs (OneFails x) = OneFails (abs x)
+  signum (OneFails x) = OneFails (signum x)
+  negate (OneFails x) = OneFails (negate x)
 
 test :: Test
 test = testGroup "Dynamic" $
@@ -68,6 +81,10 @@ test = testGroup "Dynamic" $
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
       rank_2 = assertEqual "2" 2 (rank a2)
+      -- Foldable's length and null.
+      foldable_1 = assertEqual "1" (6, False, 0, True)
+                                   (length a1, null a1, length e, null e)
+        where e = (fromList [2,0] [] :: Array Int)
       index_1 = assertEqual "1" (fromList [3] [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [2] [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [] [4]) (a2 `index` 0 `index` 1)
@@ -129,6 +146,9 @@ test = testGroup "Dynamic" $
                                   (stretch [2,2,3,2] $ reshape [1,2,3,1] a1)
       stretch_3 = assertThrowsIn "3" "stretch" (stretch [1,2] a3)
       stretch_4 = assertThrowsIn "4" "stretch" (stretch [4,3] a1)
+      -- An axis of extent 0 does not stretch.
+      stretch_5 = assertThrowsIn "5" "stretch"
+                                 (stretch [3] (fromList [0] [] :: Array Int))
       stretchOuter_1 =
         assertThrowsWith "1"
           "stretchOuter: needs outermost dimension of size 1 [2,3]"
@@ -137,6 +157,9 @@ test = testGroup "Dynamic" $
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
       unScalar_2 = assertThrowsIn "2" "unScalar" (unScalar a3)
       constant_1 = assertEqual "1" (fromList [2,3] [1,1,1,1,1,1]) (constant [2,3] (1::Int))
+      -- iota stores its elements evaluated, so evaluating the array
+      -- evaluates its 1.
+      iota_2 = assertWhnfThrowsIn "2" "1 evaluated" (iota 3 :: Array OneFails)
       broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
                                     (toList (broadcast [0] [3,2] (index a1 0)))
       broadcast_2 = assertEqual "2" [7,7,7,7,7,7]
@@ -214,6 +237,11 @@ test = testGroup "Dynamic" $
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
       zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
+      zipWith3A_2 = do
+        assertThrowsIn "first" "zipWith3A" (zipWith3A f3 a2 a1 a1)
+        assertThrowsIn "second" "zipWith3A" (zipWith3A f3 a1 a2 a1)
+        assertThrowsIn "third" "zipWith3A" (zipWith3A f3 a1 a1 a2)
+        where f3 x y z = x + y + z
       pad_1 = assertEqual "1" (fromList [5,10] [9,9,9,9,9,9,9,9,9,9,
                                                 9,9,9,1,2,3,9,9,9,9,
                                                 9,9,9,4,5,6,9,9,9,9,
@@ -318,6 +346,10 @@ test = testGroup "Dynamic" $
       append_2 = assertThrowsIn "2" "append"
                                 (append (constant [maxBound] 0)
                                         (constant [maxBound] (0::Int)))
+      -- Arrays whose inner dimensions differ.
+      append_3 = assertThrowsIn "3" "append"
+                                (append (fromList [1,2] [1,2])
+                                        (fromList [1,3] [1,2,3 :: Int]))
       concatOuter_1 = assertEqual "1" (fromList [6,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                       (concatOuter [a1, concatOuter [a1,a1]])
       concatOuter_2 = assertThrowsIn "2" "concatOuter" (concatOuter [a1, a2])
@@ -379,6 +411,9 @@ test = testGroup "Dynamic" $
            window [0, 1] (constant [maxBound] (0 :: Int)))
         , ("window: bad shape [9223372036854775808,0]",
            window [0] (constant [maxBound] 0)) ]
+      -- A window of 0 over an extent of 0 is valid: one window of no elements.
+      window_5 = assertEqual "5" ([1, 0], []) (shapeL w, toList w)
+        where w = window [0] (fromList [0] [] :: Array Int)
       -- An operation that returns its argument or a view of a part of it
       -- shares the array under the argument's vector, which force copies
       -- out.  The vector itself is a record, and on GHC 9.0.2 and 9.2.8
@@ -423,6 +458,17 @@ test = testGroup "Dynamic" $
       -- stride with fewer strides than dimensions keeps the rest.
       stride_6 = assertEqual "6" (fromList [2, 2] [1, 2, 5, 6])
                                  (stride [2] (fromList [4, 2] [1 .. 8 :: Int]))
+      -- compare decides by the first element that differs, here the last
+      -- differing the other way.
+      compare_1 = assertEqual "1" (GT, GT)
+                                  (compare (toList x) (toList y), compare x y)
+        where x = transpose [1, 0] (fromList [2, 2] [1, 2, 3, 4 :: Int])
+              y = transpose [1, 0] (fromList [2, 2] [0, 2, 3, 9])
+      -- read rejects a count of elements that is not the shape's.
+      read_1 = assertEqual "1"
+                 (Nothing, Just (fromList [2] [1, 2] :: Array Int))
+                 (readMaybe "fromList [2] [1,2,3]" :: Maybe (Array Int),
+                  readMaybe "fromList [2] [1,2]")
       rotate_1 = assertEqual "1" (fromList [2, 4, 3, 2]
                                            [1, 2, 3, 4, 5, 6,
                                             5, 6, 1, 2, 3, 4,
@@ -514,6 +560,10 @@ test = testGroup "Dynamic" $
       rerank2_2 = assertThrowsIn "2" "rerank2"
                     (rerank2 1 (\ a _ -> constant [unScalar a] (0 :: Int)) v v)
         where v = fromList [2] [1,2 :: Int]
+      -- Arrays whose outer dimensions differ.
+      rerank2_3 = assertThrowsIn "3" "rerank2"
+                                 (rerank2 1 const (fromList [3,2] [1..6 :: Int])
+                                          (fromList [2,2] [1..4 :: Int]))
       rerank2_4 = assertThrowsIn "4" "rerank2" (rerank2 4 dot a5 a7)
       rev_1 = assertEqual "1" (fromList [2,3] [3,2,1,6,5,4])
                               (rev [1] a1)
@@ -586,6 +636,7 @@ test = testGroup "Dynamic" $
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
         , testCase "rank_2" rank_2
+        , testCase "foldable_1" foldable_1
         , testCase "index_1" index_1
         , testCase "index_2" index_2
         , testCase "index_3" index_3
@@ -612,11 +663,13 @@ test = testGroup "Dynamic" $
         , testCase "stretch_2" stretch_2
         , testCase "stretch_3" stretch_3
         , testCase "stretch_4" stretch_4
+        , testCase "stretch_5" stretch_5
         , testCase "stretchOuter_1" stretchOuter_1
         , testCase "scalar_1" scalar_1
         , testCase "unScalar_1" unScalar_1
         , testCase "unScalar_2" unScalar_2
         , testCase "constant_1" constant_1
+        , testCase "iota_2" iota_2
         , testCase "broadcast_1" broadcast_1
         , testCase "broadcast_2" broadcast_2
         , testCase "broadcast_3" broadcast_3
@@ -632,6 +685,7 @@ test = testGroup "Dynamic" $
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
         , testCase "zipWith3A_1" zipWith3A_1
+        , testCase "zipWith3A_2" zipWith3A_2
         , testCase "pad_1" pad_1
         , testCase "pad_2" pad_2
         , testCase "pad_3" pad_3
@@ -647,6 +701,7 @@ test = testGroup "Dynamic" $
         , testCase "transpose_9" transpose_9
         , testCase "append_1" append_1
         , testCase "append_2" append_2
+        , testCase "append_3" append_3
         , testCase "concatOuter_1" concatOuter_1
         , testCase "concatOuter_2" concatOuter_2
         , testCase "concatOuter_3" concatOuter_3
@@ -661,6 +716,7 @@ test = testGroup "Dynamic" $
         , testCase "window_2" window_2
         , testCase "window_3" window_3
         , testCase "window_4" window_4
+        , testCase "window_5" window_5
         , testCase "sharing_1" sharing_1
         , testCase "maximumA_empty" maximumA_empty
         , testCase "stride_1" stride_1
@@ -669,6 +725,8 @@ test = testGroup "Dynamic" $
         , testCase "stride_4" stride_4
         , testCase "stride_5" stride_5
         , testCase "stride_6" stride_6
+        , testCase "compare_1" compare_1
+        , testCase "read_1" read_1
         , testCase "rotate_1" rotate_1
         , testCase "rotate_2" rotate_2
         , testCase "rotate_3" rotate_3
@@ -703,6 +761,7 @@ test = testGroup "Dynamic" $
         , testCase "rerank_7" rerank_7
         , testCase "rerank2_1" rerank2_1
         , testCase "rerank2_2" rerank2_2
+        , testCase "rerank2_3" rerank2_3
         , testCase "rerank2_4" rerank2_4
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2

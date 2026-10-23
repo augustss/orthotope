@@ -54,6 +54,10 @@ test = testGroup "Ranked" $
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
       rank_2 = assertEqual "2" 2 (rank a2)
+      -- Foldable's length and null.
+      foldable_1 = assertEqual "1" (6, False, 0, True)
+                                   (length a1, null a1, length e, null e)
+        where e = (fromList [2,0] [] :: Array 2 Int)
       -- A rank past maxBound fails where it is read, and convertE to it
       -- returns Left.
       rank_3 = do
@@ -227,6 +231,11 @@ test = testGroup "Ranked" $
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
       zipWith3A_1 = assertEqual "1" (fromList [2,3] [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
+      zipWith3A_2 = do
+        assertThrowsIn "first" "zipWith3A" (zipWith3A f3 a2 a1 a1)
+        assertThrowsIn "second" "zipWith3A" (zipWith3A f3 a1 a2 a1)
+        assertThrowsIn "third" "zipWith3A" (zipWith3A f3 a1 a1 a2)
+        where f3 x y z = x + y + z
       pad_1 = assertEqual "1" (fromList [5,10] [9,9,9,9,9,9,9,9,9,9,
                                                 9,9,9,1,2,3,9,9,9,9,
                                                 9,9,9,4,5,6,9,9,9,9,
@@ -331,6 +340,10 @@ test = testGroup "Ranked" $
       append_2 = assertThrowsIn "2" "append"
                                 (append (constant [maxBound] 0)
                                         (constant [maxBound] 0 :: Array 1 Int))
+      -- Arrays whose inner dimensions differ.
+      append_3 = assertThrowsIn "3" "append"
+                                (append (fromList [1,2] [1,2])
+                                        (fromList [1,3] [1,2,3] :: Array 2 Int))
       concatOuter_1 = assertEqual "1" (fromList [6,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
                                       (concatOuter [a1, concatOuter [a1,a1]])
       concatOuter_2 = assertThrowsIn "2" "concatOuter" (concatOuter [a1, a2])
@@ -405,6 +418,13 @@ test = testGroup "Ranked" $
       stride_6 = assertEqual "6" (fromList [2, 2] [1, 2, 5, 6])
                                  (stride [2]
                                     (fromList [4, 2] [1 .. 8] :: Array 2 Int))
+      -- read rejects a count of elements that is not the shape's, and a shape
+      -- of another rank.
+      read_1 = assertEqual "1"
+                 (Nothing, Nothing, Just (fromList [2] [1, 2] :: Array 1 Int))
+                 ( readMaybe "fromList [2] [1,2,3]" :: Maybe (Array 1 Int)
+                 , readMaybe "fromList [2] [1,2]" :: Maybe (Array 2 Int)
+                 , readMaybe "fromList [2] [1,2]" )
       rotate_1 = assertEqual "1" (fromList [2, 4, 3, 2]
                                      [1, 2, 3, 4, 5, 6,
                                       5, 6, 1, 2, 3, 4,
@@ -481,6 +501,11 @@ test = testGroup "Ranked" $
                     (rerank2 @1 (\ a _ -> constant [unScalar a] 0) v v
                        :: Array 2 Int)
         where v = fromList [2] [1,2] :: Array 1 Int
+      -- Arrays whose outer dimensions differ.
+      rerank2_3 = assertThrowsIn "3" "rerank2"
+                                 (rerank2 @1 const (fromList [3,2] [1..6])
+                                          (fromList [2,2] [1..4] :: Array 2 Int)
+                                    :: Array 2 Int)
       rev_1 = assertEqual "1" (fromList [2,3] [3,2,1,6,5,4])
                               (rev [1] a1)
       rev_2 = assertEqual "2" (fromList [2,3] [6,5,4,3,2,1])
@@ -553,6 +578,7 @@ test = testGroup "Ranked" $
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
         , testCase "rank_2" rank_2
+        , testCase "foldable_1" foldable_1
         , testCase "rank_3" rank_3
         , testCase "maximumA_empty" maximumA_empty
         , testCase "index_1" index_1
@@ -597,6 +623,7 @@ test = testGroup "Ranked" $
         , testCase "zipWithA_1" zipWithA_1
         , testCase "zipWithA_2" zipWithA_2
         , testCase "zipWith3A_1" zipWith3A_1
+        , testCase "zipWith3A_2" zipWith3A_2
         , testCase "pad_1" pad_1
         , testCase "pad_2" pad_2
         , testCase "pad_3" pad_3
@@ -612,6 +639,7 @@ test = testGroup "Ranked" $
         , testCase "transpose_9" transpose_9
         , testCase "append_1" append_1
         , testCase "append_2" append_2
+        , testCase "append_3" append_3
         , testCase "concatOuter_1" concatOuter_1
         , testCase "concatOuter_2" concatOuter_2
         , testCase "concatOuter_3" concatOuter_3
@@ -631,6 +659,7 @@ test = testGroup "Ranked" $
         , testCase "stride_4" stride_4
         , testCase "stride_5" stride_5
         , testCase "stride_6" stride_6
+        , testCase "read_1" read_1
         , testCase "rotate_1" rotate_1
         , testCase "rotate_2" rotate_2
         , testCase "rotate_3" rotate_3
@@ -650,6 +679,7 @@ test = testGroup "Ranked" $
         , testCase "rerank_6" rerank_6
         , testCase "rerank2_1" rerank2_1
         , testCase "rerank2_2" rerank2_2
+        , testCase "rerank2_3" rerank2_3
         , testCase "rev_1" rev_1
         , testCase "rev_2" rev_2
         , testCase "rev_3" rev_3

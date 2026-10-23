@@ -299,6 +299,17 @@ test = testGroup "DynamicS" $
       stride_2 = assertThrowsIn "2" "stride" (stride [1,2,2] a1)
       stride_3 = assertThrowsIn "3" "stride" (stride [0] a1)
       stride_4 = assertThrowsIn "4" "stride" (stride [-1] a1)
+      rotate_1 = assertEqual "1" (fromList [2, 4, 3, 2]
+                                           [1, 2, 3, 4, 5, 6,
+                                            5, 6, 1, 2, 3, 4,
+                                            3, 4, 5, 6, 1, 2,
+                                            1, 2, 3, 4, 5, 6,
+                                            7, 8, 9, 10, 11, 12,
+                                            11, 12, 7, 8, 9, 10,
+                                            9, 10, 11, 12, 7, 8,
+                                            7, 8, 9, 10, 11, 12])
+                                 (rotate 1 4
+                                   $ fromList [2, 3, 2] [1 .. 12::Int])
       slice_1 = assertEqual "1" (fromList [2,2,1] [8,12,20,24])
                                 (slice [(0,2),(1,2),(3,1)] a5)
       slice_2 = assertThrowsIn "2" "slice" (slice [(0,0)] a4)
@@ -339,6 +350,12 @@ test = testGroup "DynamicS" $
                       (V.toList (toVector (slice [(0, 10), (0, 600)] w8)))
         where w8 = fromList [10, 1000]
                      [ fromIntegral k | k <- [0 .. 9999 :: Int] ] :: Array Word8
+      bitcast_1 = assertEqual "1" [1,4,2,5,3,6]
+                                  (toList (bitcast a2 :: Array Word))
+      bitcast_2 = assertEqual "2" [0x3fc00000]
+                                  (toList (bitcast (fromList [1] [1.5 :: Float])
+                                             :: Array Word32))
+      bitcast_3 = assertThrowsIn "3" "bitcast" (bitcast a1 :: Array Word16)
       -- bitcast between types of size 0 fails, as between types of two sizes.
       bitcast_4 = assertThrowsIn "4" "bitcast"
                                  (bitcast (fromList [2] [(), ()])
@@ -418,6 +435,7 @@ test = testGroup "DynamicS" $
         , testCase "stride_2" stride_2
         , testCase "stride_3" stride_3
         , testCase "stride_4" stride_4
+        , testCase "rotate_1" rotate_1
         , testCase "slice_1" slice_1
         , testCase "slice_2" slice_2
         , testCase "slice_3" slice_3
@@ -435,6 +453,9 @@ test = testGroup "DynamicS" $
         , testCase "allSameA_2" allSameA_2
         , testCase "unit_1" unit_1
         , testCase "wholeRuns_1" wholeRuns_1
+        , testCase "bitcast_1" bitcast_1
+        , testCase "bitcast_2" bitcast_2
+        , testCase "bitcast_3" bitcast_3
         , testCase "bitcast_4" bitcast_4
         ]
   -- prop_bitcast has no counterpart in DynamicUTest, the Unboxed modules
