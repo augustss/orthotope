@@ -20,7 +20,9 @@
 -- list instances of Vector, with Int elements, and Word8 ones at Storable and
 -- Unboxed: the random views of the dynamic test modules as Shaped arrays of
 -- their shapes, and Shaped operations, with their arguments fixed in the types,
--- on arrays of one shape in several layouts; and fromVector's own check.
+-- on arrays of one shape in several layouts; and fromVector's own check.  No
+-- property checks the Arbitrary instance, whose arrays hold the size their type
+-- gives by construction.
 module ShapedGTest(test) where
 
 import qualified Data.Array.Internal as I

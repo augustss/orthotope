@@ -18,13 +18,13 @@
 {-# LANGUAGE TypeApplications #-}
 -- The properties of Dynamic arrays, through DynamicG at the boxed, Storable,
 -- Unboxed and list instances of Vector, prop_share at the first three alone:
--- over random views, but for prop_fromVector, prop_rotate, prop_vZipWith,
--- which zips the instances' vectors, prop_longRows, over fixed views of long
--- rows, prop_shortRows, over views of short rows, prop_ravelOuter, over arrays
--- of fixed inner shapes, and prop_fromListMax, over a short list; with Int
--- elements, and Word8 ones at Storable and Unboxed, but for prop_allSameA,
--- whose elements are Doubles.  The list instance runs the generic code with the
--- lists' own methods.
+-- over random views, but for prop_fromVector, prop_rotate, prop_vZipWith, which
+-- zips the instances' vectors, prop_arbitrary, over the Arbitrary instance's
+-- arrays, prop_longRows, over fixed views of long rows, prop_shortRows, over
+-- views of short rows, prop_ravelOuter, over arrays of fixed inner shapes, and
+-- prop_fromListMax, over a short list; with Int elements, and Word8 ones at
+-- Storable and Unboxed, but for prop_allSameA, whose elements are Doubles.  The
+-- list instance runs the generic code with the lists' own methods.
 module DynamicGTest(test) where
 
 import Control.DeepSeq (deepseq)
@@ -41,8 +41,9 @@ import Data.Word (Word8)
 import Foreign.Storable (Storable)
 import Test.Framework (Test, testGroup)
 import Test.QuickCheck
-  ( Arbitrary (..), Gen, Property, choose, conjoin, counterexample, elements
-  , forAll, listOf, once, property, shrinkList, vectorOf, (.&&.), (===), (==>) )
+  ( Arbitrary (..), Gen, Property, checkCoverage, choose, conjoin
+  , counterexample, cover, elements, forAll, listOf, once, property
+  , shrinkList, vectorOf, (.&&.), (===), (==>) )
 import Views
   ( Elem, Op (..), Owns (..), View (..), adjustAt, applyOpG, failsIn
   , failsWith, forAllSliced, forAllView, genBadOp, genElems, genOps, genShape
@@ -105,6 +106,7 @@ backend nan vectorInstance n = testGroup n $
   , testPropertyN "prop_ravelOuter" (prop_ravelOuter @v @a)
   , testPropertyN "prop_rotate" (prop_rotate @v @a)
   , testPropertyN "prop_vZipWith" (prop_vZipWith @v @a)
+  , testPropertyN "prop_arbitrary" (prop_arbitrary @v @a)
   ]
 
 -- allSameA agrees with allSame on the list, NaN included.
@@ -615,3 +617,11 @@ prop_vZipWith =
                                      (vec l5))
            === zipWith5 f5 l1 l2 l3 l4 l5
   where gen = choose (0, 4) >>= genElems (-9, 9) :: Gen [a]
+
+-- The Arbitrary instance's arrays hold as many elements as their shapes say,
+-- and some of them are empty.
+prop_arbitrary :: forall v a . (I.Vector v, I.VecElem v a, Elem a) => Property
+prop_arbitrary = checkCoverage $
+  forAll (arbitrary :: Gen (Array v a)) $ \ x ->
+  cover 2 (null (toList x)) "empty" $
+    length (toList x) === product (shapeL x)
