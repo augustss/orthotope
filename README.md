@@ -379,3 +379,30 @@ for shaped arrays.
 └───────────────────────┘
 ```
 
+## Tests and benchmark
+
+`cabal test` runs the test suite, whose top-level groups are `Dynamic`,
+`DynamicS`, `DynamicU`, `DynamicG`, the same four of `Ranked` and of `Shaped`,
+`TypeApp`, `BenchViews` and `BenchRows`. The option `-t` selects the tests whose
+name, or that of a group they are in, contains the text given: `-t Ranked`
+selects `RankedS`, `RankedU` and `RankedG` too, and the rows of `BenchRows`
+named for them. `-l` lists the tests.
+
+```
+cabal test --test-options='-t BenchViews'
+```
+
+`cabal bench` runs the benchmark `specialisation`, which prints the time and
+the bytes allocated of each operation of the array modules, at each vector
+kind, size and view, the calls written as a client writes them. It is for
+checking what a change of the library costs a client: its bytes compare
+exactly between two builds, its times do not. Arguments select rows by name,
+and a run without them takes long.
+
+```
+cabal bench specialisation --benchmark-options='/small/'
+```
+
+Its options, among them instruction counts of its cells and comparisons
+of two builds, are described with recipes in the header comment of
+`bench/Specialisation.hs`, and `--help` lists them.
