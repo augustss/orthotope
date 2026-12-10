@@ -283,6 +283,88 @@ test = testGroup "ShapedU" $
                      , allSameA (slice @'[ '(0,1)]
                                    (fromList [nan, 1] :: Array '[2] Double)) ]
         where nan = 0 / 0 :: Double
+      -- Calls of every wrapper the module under test exports, in the order of
+      -- its export list, each against its value.
+      wrappers_1 = do
+        assertEqual "size" 6 (size a1)
+        assertEqual "shapeL" [2, 3] (shapeL a1)
+        assertEqual "rank" 2 (rank a1)
+        assertEqual "toList" [1 .. 6] (toList a1)
+        assertEqual "fromList" [7, 8, 9]
+                    (toList (fromList [7, 8, 9] :: Array '[3] Int))
+        assertEqual "toVector" (V.fromList [1 .. 6]) (toVector a1)
+        assertEqual "fromVector" a1 (fromVector (V.fromList [1 .. 6]))
+        assertEqual "normalize" (fromList [1, 4, 2, 5, 3, 6])
+                    (normalize (transpose @'[1, 0] a1))
+        assertEqual "force" (fromList [1, 4, 2, 5, 3, 6])
+                    (force (transpose @'[1, 0] a1))
+        assertEqual "scalar" (fromList [5]) (scalar (5 :: Int))
+        assertEqual "unScalar" 5 (unScalar (index (index a1 1) 1))
+        assertEqual "constant" (fromList [7, 7, 7, 7])
+                    (constant 7 :: Array '[2, 2] Int)
+        assertEqual "reshape" (fromList [1 .. 6])
+                    (reshape a1 :: Array '[3, 2] Int)
+        assertEqual "stretch" (fromList [1, 2, 3, 1, 2, 3])
+                    (stretch @'[2, 3] (slice @'[ '(0, 1)] a1))
+        assertEqual "stretchOuter" (fromList [1, 2, 3, 1, 2, 3])
+                    (stretchOuter @2 (slice @'[ '(0, 1)] a1))
+        assertEqual "transpose" (fromList [1, 4, 2, 5, 3, 6])
+                    (transpose @'[1, 0] a1)
+        assertEqual "index" (fromList [4, 5, 6]) (index a1 1)
+        assertEqual "pad" (fromList [0, 1, 2, 3, 0, 0, 4, 5, 6, 0])
+                    (pad @'[ '(0, 0), '(1, 1)] 0 a1)
+        assertEqual "mapA" (fromList [2 .. 7]) (mapA (+ 1) a1)
+        assertEqual "zipWithA" (fromList [2, 4 .. 12])
+                    (zipWithA (+) a1 a1)
+        assertEqual "zipWith3A" (fromList [3, 6 .. 18])
+                    (zipWith3A (\ a b c -> a + b + c) a1 a1 a1)
+        assertEqual "zipWith4A" (fromList [4, 8 .. 24])
+                    (zipWith4A (\ a b c d -> a + b + c + d) a1 a1 a1 a1)
+        assertEqual "zipWith5A" (fromList [5, 10 .. 30])
+                    (zipWith5A (\ a b c d e -> a + b + c + d + e)
+                               a1 a1 a1 a1 a1)
+        assertEqual "append" (fromList [1, 2, 3, 4, 5, 6,
+                                        1, 2, 3, 4, 5, 6])
+                    (append a1 a1)
+        assertEqual "concatOuter" (fromList [4, 5, 6, 1, 2, 3])
+                    (concatOuter [index a1 1, index a1 0] :: Array '[6] Int)
+        assertEqual "ravel" (fromList [4, 5, 6, 1, 2, 3])
+                    (ravel (S.fromList @'[2] [index a1 1, index a1 0]))
+        assertEqual "unravel" (S.fromList [fromList [1, 2, 3],
+                                           fromList [4, 5, 6]])
+                    (unravel a1)
+        assertEqual "ravel . unravel" a1 (ravel (unravel a1))
+        assertEqual "window" (fromList [1, 2, 2, 3])
+                    (window @'[2] (index a1 0))
+        assertEqual "stride" (fromList [1, 3, 4, 6]) (stride @'[1, 2] a1)
+        assertEqual "rotate" (fromList [2, 3, 1, 1, 2, 3])
+                    (rotate @0 @2 (index a1 0))
+        assertEqual "slice" (fromList [2, 3, 5, 6])
+                    (slice @'[ '(0, 2), '(1, 2)] a1)
+        assertEqual "rerank" (fromList [6, 15])
+                    (rerank @1 (\ r -> reduce (+) 0 r) a1)
+        assertEqual "rerank2" (fromList [14, 77]) (rerank2 @1 dot a1 a1)
+        assertEqual "rev" (fromList [4, 5, 6, 1, 2, 3]) (rev @'[0] a1)
+        assertEqual "reduce" (fromList [21]) (reduce (+) 0 a1)
+        assertEqual "foldrA" [1 .. 6] (foldrA (:) [] a1)
+        assertEqual "traverseA" (Just (fromList [2 .. 7]))
+                    (traverseA (Just . (+ 1)) a1)
+        assertEqual "allSameA" False (allSameA a1)
+        assertEqual "sumA" 21 (sumA a1)
+        assertEqual "productA" 720 (productA a1)
+        assertEqual "maximumA" 6 (maximumA a1)
+        assertEqual "minimumA" 1 (minimumA a1)
+        assertEqual "anyA" True (anyA (> 5) a1)
+        assertEqual "allA" False (allA (> 1) a1)
+        assertEqual "broadcast" (fromList [1, 2, 3, 1, 2, 3])
+                    (broadcast @'[1] @'[2, 3] (index a1 0))
+        assertEqual "update" (fromList [9, 2, 3, 4, 5, 6])
+                    (update a1 [([0, 0], 9)])
+        assertEqual "generate" (fromList [0 .. 5])
+                    (generate (sum . zipWith (*) [3, 1]) :: Array '[2, 3] Int)
+        assertEqual "iterateN" (fromList [1, 2, 4])
+                    (iterateN (* 2) 1 :: Array '[3] Int)
+        assertEqual "iota" (fromList [0, 1, 2]) (iota :: Array '[3] Int)
 
       tests =
         [ testCase "show_1" show_1
@@ -349,5 +431,6 @@ test = testGroup "ShapedU" $
         , testCase "foldrA_1" foldrA_1
         , testCase "allSameA_1" allSameA_1
         , testCase "allSameA_2" allSameA_2
+        , testCase "wrappers_1" wrappers_1
         ]
   in  tests

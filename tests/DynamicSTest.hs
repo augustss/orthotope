@@ -370,6 +370,89 @@ test = testGroup "DynamicS" $
       bitcast_4 = assertThrowsIn "4" "bitcast"
                                  (bitcast (fromList [2] [(), ()])
                                     :: Array ())
+      -- Calls of every wrapper the module under test exports, in the order of
+      -- its export list, each against its value.
+      wrappers_1 = do
+        assertEqual "size" 6 (size a1)
+        assertEqual "shapeL" [2, 3] (shapeL a1)
+        assertEqual "rank" 2 (rank a1)
+        assertEqual "toList" [1 .. 6] (toList a1)
+        assertEqual "fromList" [7, 8, 9]
+                    (toList (fromList [3] [7, 8, 9] :: Array Int))
+        assertEqual "toVector" (V.fromList [1 .. 6]) (toVector a1)
+        assertEqual "fromVector" a1 (fromVector [2, 3] (V.fromList [1 .. 6]))
+        assertEqual "normalize" (fromList [3, 2] [1, 4, 2, 5, 3, 6])
+                    (normalize (transpose [1, 0] a1))
+        assertEqual "force" (fromList [3, 2] [1, 4, 2, 5, 3, 6])
+                    (force (transpose [1, 0] a1))
+        assertEqual "scalar" (fromList [] [5]) (scalar (5 :: Int))
+        assertEqual "unScalar" 5 (unScalar (index (index a1 1) 1))
+        assertEqual "constant" (fromList [2, 2] [7, 7, 7, 7])
+                    (constant [2, 2] (7 :: Int))
+        assertEqual "reshape" (fromList [3, 2] [1 .. 6])
+                    (reshape [3, 2] a1)
+        assertEqual "stretch" (fromList [2, 3] [1, 2, 3, 1, 2, 3])
+                    (stretch [2, 3] (slice [(0, 1)] a1))
+        assertEqual "stretchOuter" (fromList [2, 3] [1, 2, 3, 1, 2, 3])
+                    (stretchOuter 2 (slice [(0, 1)] a1))
+        assertEqual "transpose" (fromList [3, 2] [1, 4, 2, 5, 3, 6])
+                    (transpose [1, 0] a1)
+        assertEqual "index" (fromList [3] [4, 5, 6]) (index a1 1)
+        assertEqual "pad" (fromList [2, 5] [0, 1, 2, 3, 0, 0, 4, 5, 6, 0])
+                    (pad [(0, 0), (1, 1)] 0 a1)
+        assertEqual "mapA" (fromList [2, 3] [2 .. 7]) (mapA (+ 1) a1)
+        assertEqual "zipWithA" (fromList [2, 3] [2, 4 .. 12])
+                    (zipWithA (+) a1 a1)
+        assertEqual "zipWith3A" (fromList [2, 3] [3, 6 .. 18])
+                    (zipWith3A (\ a b c -> a + b + c) a1 a1 a1)
+        assertEqual "zipWith4A" (fromList [2, 3] [4, 8 .. 24])
+                    (zipWith4A (\ a b c d -> a + b + c + d) a1 a1 a1 a1)
+        assertEqual "zipWith5A" (fromList [2, 3] [5, 10 .. 30])
+                    (zipWith5A (\ a b c d e -> a + b + c + d + e)
+                               a1 a1 a1 a1 a1)
+        assertEqual "append" (fromList [4, 3] [1, 2, 3, 4, 5, 6,
+                                               1, 2, 3, 4, 5, 6])
+                    (append a1 a1)
+        assertEqual "concatOuter" (fromList [6] [4, 5, 6, 1, 2, 3])
+                    (concatOuter [index a1 1, index a1 0])
+        assertEqual "ravel" (fromList [2, 3] [4, 5, 6, 1, 2, 3])
+                    (ravel (D.fromList [2] [index a1 1, index a1 0]))
+        assertEqual "unravel" (D.fromList [2] [fromList [3] [1, 2, 3],
+                                               fromList [3] [4, 5, 6]])
+                    (unravel a1)
+        assertEqual "ravel . unravel" a1 (ravel (unravel a1))
+        assertEqual "window" (fromList [2, 2] [1, 2, 2, 3])
+                    (window [2] (index a1 0))
+        assertEqual "stride" (fromList [2, 2] [1, 3, 4, 6]) (stride [1, 2] a1)
+        assertEqual "rotate" (fromList [2, 3] [2, 3, 1, 1, 2, 3])
+                    (rotate 0 2 (index a1 0))
+        assertEqual "slice" (fromList [2, 2] [2, 3, 5, 6])
+                    (slice [(0, 2), (1, 2)] a1)
+        assertEqual "rerank" (fromList [2] [6, 15])
+                    (rerank 1 (\ r -> reduce (+) 0 r) a1)
+        assertEqual "rerank2" (fromList [2] [14, 77]) (rerank2 1 dot a1 a1)
+        assertEqual "rev" (fromList [2, 3] [4, 5, 6, 1, 2, 3]) (rev [0] a1)
+        assertEqual "reduce" (fromList [] [21]) (reduce (+) 0 a1)
+        assertEqual "foldrA" [1 .. 6] (foldrA (:) [] a1)
+        assertEqual "traverseA" (Just (fromList [2, 3] [2 .. 7]))
+                    (traverseA (Just . (+ 1)) a1)
+        assertEqual "allSameA" False (allSameA a1)
+        assertEqual "sumA" 21 (sumA a1)
+        assertEqual "productA" 720 (productA a1)
+        assertEqual "maximumA" 6 (maximumA a1)
+        assertEqual "minimumA" 1 (minimumA a1)
+        assertEqual "anyA" True (anyA (> 5) a1)
+        assertEqual "allA" False (allA (> 1) a1)
+        assertEqual "broadcast" (fromList [2, 3] [1, 2, 3, 1, 2, 3])
+                    (broadcast [1] [2, 3] (index a1 0))
+        assertEqual "update" (fromList [2, 3] [9, 2, 3, 4, 5, 6])
+                    (update a1 [([0, 0], 9)])
+        assertEqual "generate" (fromList [2, 3] [0 .. 5])
+                    (generate [2, 3] (sum . zipWith (*) [3, 1]))
+        assertEqual "iterateN" (fromList [3] [1, 2, 4])
+                    (iterateN 3 (* 2) (1 :: Int))
+        assertEqual "iota" (fromList [3] [0, 1, 2]) (iota 3 :: Array Int)
+        assertEqual "bitcast" (fromList [2, 3] [1 .. 6 :: Word]) (bitcast a1)
 
       tests =
         [ testCase "show_1" show_1
@@ -467,6 +550,7 @@ test = testGroup "DynamicS" $
         , testCase "bitcast_2" bitcast_2
         , testCase "bitcast_3" bitcast_3
         , testCase "bitcast_4" bitcast_4
+        , testCase "wrappers_1" wrappers_1
         ]
   -- prop_bitcast has no counterpart in DynamicUTest, the Unboxed modules
   -- exporting no bitcast.
