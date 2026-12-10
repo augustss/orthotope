@@ -12,6 +12,7 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
+-- See DynamicSTest's header for what these modules carry.
 module DynamicUTest(test) where
 
 import Control.Exception
@@ -91,7 +92,8 @@ test = testGroup "DynamicU" $
               row1 = reshape [1,1000] row
               shares a = sameStorage (toVector a) (toVector big)
       reshape_1 = assertEqual "1" (fromList [6] [1..6]) (reshape [6] a1)
-      reshape_2 = assertEqual "1" (fromList [1,2,3,1] [1,4,2,5,3,6]) (reshape [1,2,3,1] a2)
+      reshape_2 = assertEqual "2" (fromList [1,2,3,1] [1,4,2,5,3,6])
+                                  (reshape [1,2,3,1] a2)
       a3, a4 :: Array Int
       a3 = fromList [1] [5]
       a4 = fromList [] [5]
@@ -104,6 +106,8 @@ test = testGroup "DynamicU" $
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
       unScalar_2 = assertThrowsIn "2" "unScalar" (unScalar a3)
       constant_1 = assertEqual "1" (fromList [2,3] [1,1,1,1,1,1]) (constant [2,3] (1::Int))
+      iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
+                               (toList (iota 300 :: Array Word8))
       broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
                                     (toList (broadcast [0] [3,2] (index a1 0)))
       broadcast_2 = assertEqual "2" [7,7,7,7,7,7]
@@ -112,10 +116,8 @@ test = testGroup "DynamicU" $
       broadcast_3 = assertEqual "3" [1,2,3,1,2,3]
                                     (toList (broadcast [1] [2,3]
                                                (fromList [3] [1,2,3 :: Int])))
-      iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
-                               (toList (iota 300 :: Array Word8))
       mapA_1 = assertEqual "1" (fromList [2,3] [2..7]) (mapA succ a1)
-      mapA_2 = assertEqual "1" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
+      mapA_2 = assertEqual "2" (fromList [3,2] [2,5,3,6,4,7]) (mapA succ a2)
       zipWithA_1 = assertEqual "1" (fromList [2,3] [2,4..12]) (zipWithA (+) a1 a1)
       zipWithA_2 = assertThrowsIn "2" "zipWithA" (zipWithA (+) a1 a2)
       -- The zips of empty views over vectors of one element, here of 1 and 0,
@@ -208,9 +210,7 @@ test = testGroup "DynamicU" $
                                                        8,20,
                                                        12,24])
                                     (transpose [2,1,0] a5)
-      transpose_7 = assertThrowsIn "7" "transpose" (transpose [0,1,2,3] a5)
-      transpose_8 = assertThrowsIn "8" "transpose" (transpose [0,1,3] a5)
-      transpose_9 = assertEqual "9" (fromList [3,2,4] [1,2,3,4,
+      transpose_7 = assertEqual "7" (fromList [3,2,4] [1,2,3,4,
                                                        13,14,15,16,
 
                                                        5,6,7,8,
@@ -219,6 +219,8 @@ test = testGroup "DynamicU" $
                                                        9,10,11,12,
                                                        21,22,23,24])
                                     (transpose [1,0] a5)
+      transpose_8 = assertThrowsIn "8" "transpose" (transpose [0,1,2,3] a5)
+      transpose_9 = assertThrowsIn "9" "transpose" (transpose [0,1,3] a5)
       append_1 = assertEqual "1" (fromList [3,3] [1..9])
                                  (append a1 (fromList [1,3] [7,8,9]))
       concatOuter_1 = assertEqual "1" (fromList [6,3] [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6])
@@ -284,8 +286,10 @@ test = testGroup "DynamicU" $
                               (rev [0,1] a1)
       rev_3 = assertThrowsIn "3" "rev" (rev [2] a1)
       reduce_1 = assertEqual "1" (scalar 720) (reduce (*) 1 a1)
-      reduce_2 = assertEqual "2" (fromList [2] [6,120]) (rerank 1 (reduce (*) 1) a1)
-      reduce_3 = assertEqual "3" (fromList [3] [4,10,18]) (rerank 1 (reduce (*) 1) a2)
+      reduce_2 = assertEqual "2" (fromList [2] [6,120])
+                                 (rerank 1 (\ r -> reduce (*) 1 r) a1)
+      reduce_3 = assertEqual "3" (fromList [3] [4,10,18])
+                                 (rerank 1 (\ r -> reduce (*) 1 r) a2)
       foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
       -- An empty view at the end of a longer vector, so that reading the
       -- element at the offset fails under the bounds checks.
@@ -401,10 +405,10 @@ test = testGroup "DynamicU" $
         , testCase "unScalar_1" unScalar_1
         , testCase "unScalar_2" unScalar_2
         , testCase "constant_1" constant_1
+        , testCase "iota_1" iota_1
         , testCase "broadcast_1" broadcast_1
         , testCase "broadcast_2" broadcast_2
         , testCase "broadcast_3" broadcast_3
-        , testCase "iota_1" iota_1
         , testCase "mapA_1" mapA_1
         , testCase "mapA_2" mapA_2
         , testCase "zipWithA_1" zipWithA_1

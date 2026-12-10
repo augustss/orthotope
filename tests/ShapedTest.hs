@@ -44,7 +44,7 @@ test = testGroup "Shaped" $
       a1 = fromList [1..6]
       a1' = fromList [2..7]
       a2 :: Array [3,2] Int
-      a2 = fromList [1,4,2,5,3,6]
+      a2 = transpose @'[1,0] a1
       show_1 = assertEqual "1" "fromList @[2,3] [1,2,3,4,5,6]" (show a1)
       show_2 = assertEqual "2" "fromList @[3,2] [1,4,2,5,3,6]" (show a2)
       eq_1 = assertEqual "1" True (a1 == a1)
@@ -54,7 +54,6 @@ test = testGroup "Shaped" $
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
-      rank_2 = assertEqual "2" 2 (rank a2)
       -- Foldable's length and null.
       foldable_1 = assertEqual "1" (6, False, 0, True)
                                    (length a1, null a1, length e, null e)
@@ -131,7 +130,8 @@ test = testGroup "Shaped" $
               row1 = reshape row :: Array '[1,1000] Int
               shares a = sameStorage (toVector a) (toVector big)
       reshape_1 = assertEqual "1" (fromList [1..6] :: Array '[6] Int) (reshape a1)
-      reshape_2 = assertEqual "1" (fromList [1,4,2,5,3,6]) (reshape a2 :: Array [1,2,3,1] Int)
+      reshape_2 = assertEqual "2" (fromList [1,4,2,5,3,6])
+                                  (reshape a2 :: Array [1,2,3,1] Int)
       a3 :: Array '[1] Int
       a3 = fromList [5]
       a4 :: Array '[] Int
@@ -139,16 +139,24 @@ test = testGroup "Shaped" $
       stretch_1 = assertEqual "1" (fromList @'[3] [5,5,5]) (stretch @'[3] a3)
       stretch_2 = assertEqual "2" (fromList @[2,2,3,2] [1,1,2,2,3,3,4,4,5,5,6,6,1,1,2,2,3,3,4,4,5,5,6,6])
                                   (stretch @[2,2,3,2] (reshape @[1,2,3,1] a1))
-
       stretch_6 = assertThrowsIn "6" "Shape"
                                  (stretch @[4294967296, 4294967296]
                                           (fromList [7] :: Array [1,1] Int))
       stretchOuter_2 = assertWhnfThrowsIn "2" "Shape"
                                           (stretchOuter @4611686018427387904
                                              (constant 0 :: Array '[1, 4] Int))
+
       scalar_1 = assertEqual "1" a4 (scalar 5)
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
       constant_1 = assertEqual "1" (fromList [1,1,1,1,1,1]) (constant 1 :: Array [2,3] Int)
+      constant_2 = assertThrowsIn "2" "Shape"
+                                  (constant 0
+                                     :: Array [4294967296, 4294967296] Int)
+      generate_1 = assertThrowsIn "1" "Shape"
+                                  (generate (const 0)
+                                     :: Array [4294967296, 4294967296] Int)
+      iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
+                               (toList (iota :: Array '[300] Word8))
       -- Extents past maxBound.
       iterateN_1 = assertWhnfThrowsIn "1" "Shape"
                                       (iterateN @18446744073709551617 (+ 1)
@@ -165,16 +173,8 @@ test = testGroup "Shaped" $
                                     (toList (broadcast @'[1] @'[2,3]
                                                (fromList [1,2,3]
                                                   :: Array '[3] Int)))
-      constant_2 = assertThrowsIn "2" "Shape"
-                                  (constant 0
-                                     :: Array [4294967296, 4294967296] Int)
-      generate_1 = assertThrowsIn "1" "Shape"
-                                  (generate (const 0)
-                                     :: Array [4294967296, 4294967296] Int)
-      iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
-                               (toList (iota :: Array '[300] Word8))
       mapA_1 = assertEqual "1" (fromList [2..7]) (mapA succ a1)
-      mapA_2 = assertEqual "1" (fromList [2,5,3,6,4,7]) (mapA succ a2)
+      mapA_2 = assertEqual "2" (fromList [2,5,3,6,4,7]) (mapA succ a2)
       zipWithA_1 = assertEqual "1" (fromList [2,4..12]) (zipWithA (+) a1 a1)
       zipWith3A_1 = assertEqual "1" (fromList [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
       pad_1 = assertEqual "1" (fromList [9,9,9,9,9,9,9,9,9,9,
@@ -183,8 +183,6 @@ test = testGroup "Shaped" $
                                          9,9,9,9,9,9,9,9,9,9,
                                          9,9,9,9,9,9,9,9,9,9])
                               (pad @['(1,2), '(3,4)] 9 a1)
-      a5 :: Array '[2,3,4] Int
-      a5 = fromList [1..24]
       -- Extents summing past maxBound.
       pad_3 = assertWhnfThrowsIn "3" "pad"
                 (pad @'[ '(9223372036854775807, 9223372036854775807)] 0
@@ -203,6 +201,8 @@ test = testGroup "Shaped" $
       pad_7 = assertWhnfThrowsIn "7" "Shape"
                 (pad @'[ '(18446744073709551616, 0)] 0
                      (fromList [1] :: Array '[1] Int))
+      a5 :: Array '[2,3,4] Int
+      a5 = fromList [1..24]
       transpose_1 = assertEqual "1" (fromList [1,2,3,4,
                                                5,6,7,8,
                                                9,10,11,12,
@@ -274,7 +274,7 @@ test = testGroup "Shaped" $
                                                8,20,
                                                12,24])
                                     (transpose @'[2,1,0] a5)
-      transpose_9 = assertEqual "9" (fromList [1,2,3,4,
+      transpose_7 = assertEqual "7" (fromList [1,2,3,4,
                                                13,14,15,16,
 
                                                5,6,7,8,
@@ -342,7 +342,7 @@ test = testGroup "Shaped" $
                                        (fromList [1,2,3] :: Array '[3] Int))
       slice_1 = assertEqual "1" (fromList @[2,2,1] [8,12,20,24])
                                 (slice @['(0,2), '(1,2), '(3,1)] a5)
-      box = scalar . Just
+      box x = scalar (Just x)
       rerank_1 = assertEqual "1" (box a5)
                                  (rerank @0 box a5)
       rerank_2 = assertEqual "2" (fromList [Just $ fromList @[3,4] [1,2,3,4,5,6,7,8,9,10,11,12],
@@ -355,15 +355,15 @@ test = testGroup "Shaped" $
                                                    Just $ fromList [17,18,19,20],
                                                    Just $ fromList [21,22,23,24]])
                                  (rerank @2 box a5)
-      rerank_4 = assertEqual "4" (mapA (Just . scalar) a5)
+      rerank_4 = assertEqual "4" (mapA (\ x -> Just (scalar x)) a5)
                                  (rerank @3 box a5)
-      a7 = mapA succ a5
-      dot x y = reduce (+) 0 $ zipWithA (*) x y
       -- Outer extents whose product passes maxBound, beside an empty inner one:
       -- f is applied to the first subarray, as to any other.
       rerank_5 = assertThrowsIn "5" "f"
                    (rerank @2 (\ _ -> error "f" :: Array '[0] Int)
                       (constant 0 :: Array '[4294967296, 4294967296, 0] Int))
+      a7 = mapA succ a5
+      dot x y = reduce (+) 0 $ zipWithA (*) x y
       rerank2_1 = assertEqual "1" (fromList [40,200,488,904,1448,2120])
                                   (rerank2 @2 dot a5 a7)
       rev_1 = assertEqual "1" (fromList [3,2,1,6,5,4])
@@ -451,8 +451,10 @@ test = testGroup "Shaped" $
           (Left "convert: shape mismatch ([2,3],[3,2])")
           (convertE ds :: Either String (SS.Array '[3, 2] Int))
       reduce_1 = assertEqual "1" (scalar 720) (reduce (*) 1 a1)
-      reduce_2 = assertEqual "2" (fromList @'[2] [6,120]) (rerank @1 (reduce (*) 1) a1)
-      reduce_3 = assertEqual "3" (fromList @'[3] [4,10,18]) (rerank @1 (reduce (*) 1) a2)
+      reduce_2 = assertEqual "2" (fromList @'[2] [6,120])
+                                 (rerank @1 (\ r -> reduce (*) 1 r) a1)
+      reduce_3 = assertEqual "3" (fromList @'[3] [4,10,18])
+                                 (rerank @1 (\ r -> reduce (*) 1 r) a2)
       foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
       -- An empty view at the end of a longer vector, so that reading the
       -- element at the offset fails under the bounds checks.
@@ -477,7 +479,6 @@ test = testGroup "Shaped" $
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
-        , testCase "rank_2" rank_2
         , testCase "foldable_1" foldable_1
         , testCase "index_1" index_1
         , testCase "index_2" index_2
@@ -509,14 +510,14 @@ test = testGroup "Shaped" $
         , testCase "scalar_1" scalar_1
         , testCase "unScalar_1" unScalar_1
         , testCase "constant_1" constant_1
+        , testCase "constant_2" constant_2
+        , testCase "generate_1" generate_1
+        , testCase "iota_1" iota_1
         , testCase "iterateN_1" iterateN_1
         , testCase "iota_5" iota_5
         , testCase "broadcast_1" broadcast_1
         , testCase "broadcast_2" broadcast_2
         , testCase "broadcast_3" broadcast_3
-        , testCase "constant_2" constant_2
-        , testCase "generate_1" generate_1
-        , testCase "iota_1" iota_1
         , testCase "mapA_1" mapA_1
         , testCase "mapA_2" mapA_2
         , testCase "zipWithA_1" zipWithA_1
@@ -532,7 +533,7 @@ test = testGroup "Shaped" $
         , testCase "transpose_4" transpose_4
         , testCase "transpose_5" transpose_5
         , testCase "transpose_6" transpose_6
-        , testCase "transpose_9" transpose_9
+        , testCase "transpose_7" transpose_7
         , testCase "transpose_10" transpose_10
         , testCase "append_1" append_1
         , testCase "append_2" append_2

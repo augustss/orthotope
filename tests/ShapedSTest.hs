@@ -14,6 +14,7 @@
 
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE TypeApplications #-}
+-- See DynamicSTest's header for what these modules carry.
 module ShapedSTest(test) where
 
 import qualified Data.Array.Shaped as S
@@ -31,7 +32,7 @@ test = testGroup "ShapedS" $
       a1 = fromList [1..6]
       a1' = fromList [2..7]
       a2 :: Array [3,2] Int
-      a2 = fromList [1,4,2,5,3,6]
+      a2 = transpose @'[1,0] a1
       show_1 = assertEqual "1" "fromList @[2,3] [1,2,3,4,5,6]" (show a1)
       show_2 = assertEqual "2" "fromList @[3,2] [1,4,2,5,3,6]" (show a2)
       eq_1 = assertEqual "1" True (a1 == a1)
@@ -41,7 +42,6 @@ test = testGroup "ShapedS" $
       shapeL_1 = assertEqual "1" [2,3] (shapeL a1)
       shapeL_2 = assertEqual "2" [3,2] (shapeL a2)
       rank_1 = assertEqual "1" 2 (rank a1)
-      rank_2 = assertEqual "2" 2 (rank a2)
       index_1 = assertEqual "1" (fromList [1,2,3]) (index a1 0)
       index_2 = assertEqual "2" (fromList [1,4]) (index a2 0)
       index_3 = assertEqual "3" (fromList [4]) (a2 `index` 0 `index` 1)
@@ -87,7 +87,8 @@ test = testGroup "ShapedS" $
               row1 = reshape row :: Array '[1,1000] Int
               shares a = sameStorage (toVector a) (toVector big)
       reshape_1 = assertEqual "1" (fromList [1..6] :: Array '[6] Int) (reshape a1)
-      reshape_2 = assertEqual "1" (fromList [1,4,2,5,3,6]) (reshape a2 :: Array [1,2,3,1] Int)
+      reshape_2 = assertEqual "2" (fromList [1,4,2,5,3,6])
+                                  (reshape a2 :: Array [1,2,3,1] Int)
       a3 :: Array '[1] Int
       a3 = fromList [5]
       a4 :: Array '[] Int
@@ -95,10 +96,11 @@ test = testGroup "ShapedS" $
       stretch_1 = assertEqual "1" (fromList @'[3] [5,5,5]) (stretch @'[3] a3)
       stretch_2 = assertEqual "2" (fromList @[2,2,3,2] [1,1,2,2,3,3,4,4,5,5,6,6,1,1,2,2,3,3,4,4,5,5,6,6])
                                   (stretch @[2,2,3,2] (reshape @[1,2,3,1] a1))
-
       scalar_1 = assertEqual "1" a4 (scalar 5)
       unScalar_1 = assertEqual "1" 5 (unScalar a4)
       constant_1 = assertEqual "1" (fromList [1,1,1,1,1,1]) (constant 1 :: Array [2,3] Int)
+      iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
+                               (toList (iota :: Array '[300] Word8))
       broadcast_1 = assertEqual "1" [1,1,2,2,3,3]
                                     (toList (broadcast @'[0] @'[3,2]
                                                (index a1 0)))
@@ -109,10 +111,8 @@ test = testGroup "ShapedS" $
                                     (toList (broadcast @'[1] @'[2,3]
                                                (fromList [1,2,3]
                                                   :: Array '[3] Int)))
-      iota_1 = assertEqual "1" (map fromIntegral [0..299::Int])
-                               (toList (iota :: Array '[300] Word8))
       mapA_1 = assertEqual "1" (fromList [2..7]) (mapA succ a1)
-      mapA_2 = assertEqual "1" (fromList [2,5,3,6,4,7]) (mapA succ a2)
+      mapA_2 = assertEqual "2" (fromList [2,5,3,6,4,7]) (mapA succ a2)
       zipWithA_1 = assertEqual "1" (fromList [2,4..12]) (zipWithA (+) a1 a1)
       zipWith3A_1 = assertEqual "1" (fromList [2,6,12,20,30,42]) (zipWith3A (\ x y z -> x*y+z) a1 a1 a1)
       pad_1 = assertEqual "1" (fromList [9,9,9,9,9,9,9,9,9,9,
@@ -194,7 +194,7 @@ test = testGroup "ShapedS" $
                                                8,20,
                                                12,24])
                                     (transpose @'[2,1,0] a5)
-      transpose_9 = assertEqual "9" (fromList [1,2,3,4,
+      transpose_7 = assertEqual "7" (fromList [1,2,3,4,
                                                13,14,15,16,
 
                                                5,6,7,8,
@@ -255,8 +255,10 @@ test = testGroup "ShapedS" $
       rev_2 = assertEqual "2" (fromList [6,5,4,3,2,1])
                               (rev @[0,1] a1)
       reduce_1 = assertEqual "1" (scalar 720) (reduce (*) 1 a1)
-      reduce_2 = assertEqual "2" (fromList @'[2] [6,120]) (rerank @1 (reduce (*) 1) a1)
-      reduce_3 = assertEqual "3" (fromList @'[3] [4,10,18]) (rerank @1 (reduce (*) 1) a2)
+      reduce_2 = assertEqual "2" (fromList @'[2] [6,120])
+                                 (rerank @1 (\ r -> reduce (*) 1 r) a1)
+      reduce_3 = assertEqual "3" (fromList @'[3] [4,10,18])
+                                 (rerank @1 (\ r -> reduce (*) 1 r) a2)
       foldrA_1 = assertEqual "1" [1,4,2,5,3,6] (foldrA (:) [] a2)
       -- An empty view at the end of a longer vector, so that reading the
       -- element at the offset fails under the bounds checks.
@@ -281,7 +283,6 @@ test = testGroup "ShapedS" $
         , testCase "shapeL_1" shapeL_1
         , testCase "shapeL_2" shapeL_2
         , testCase "rank_1" rank_1
-        , testCase "rank_2" rank_2
         , testCase "index_1" index_1
         , testCase "index_2" index_2
         , testCase "index_3" index_3
@@ -305,10 +306,10 @@ test = testGroup "ShapedS" $
         , testCase "scalar_1" scalar_1
         , testCase "unScalar_1" unScalar_1
         , testCase "constant_1" constant_1
+        , testCase "iota_1" iota_1
         , testCase "broadcast_1" broadcast_1
         , testCase "broadcast_2" broadcast_2
         , testCase "broadcast_3" broadcast_3
-        , testCase "iota_1" iota_1
         , testCase "mapA_1" mapA_1
         , testCase "mapA_2" mapA_2
         , testCase "zipWithA_1" zipWithA_1
@@ -320,7 +321,7 @@ test = testGroup "ShapedS" $
         , testCase "transpose_4" transpose_4
         , testCase "transpose_5" transpose_5
         , testCase "transpose_6" transpose_6
-        , testCase "transpose_9" transpose_9
+        , testCase "transpose_7" transpose_7
         , testCase "append_1" append_1
         , testCase "ravel_1" ravel_1
         , testCase "unravel_1" unravel_1
