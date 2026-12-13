@@ -292,8 +292,9 @@ getStridesT = scanr (*) 1
 -- XXX Copy special cases from Tensor.
 {-# INLINE toListT #-}
 toListT :: (Vector v, VecElem v a) => ShapeL -> T v a -> [a]
-toListT sh a@(T ss0 o0 v)
-  | isCanonicalT (getStridesT sh) a = vToList v
+toListT sh (T ss0 o0 v)
+  -- The array is its whole vector, in the linearization order.
+  | n : ss' <- getStridesT sh, o0 == 0, ss0 == ss', vLength v == n = vToList v
   | otherwise = build $ \cons nil ->
       -- TODO: because unScalarT uses vIndex, this has unnecessary bounds
       -- checks.  We should expose an unchecked indexing function in the Vector
@@ -305,16 +306,6 @@ toListT sh a@(T ss0 o0 v)
             rest
             [0..n-1]
       in  go sh ss0 o0 nil
-
--- | Check if the strides are canonical, i.e., if the vector have the natural layout.
--- XXX Copy special cases from Tensor.
-{-# INLINE isCanonicalT #-}
-isCanonicalT :: (Vector v, VecElem v a) => [Int] -> T v a -> Bool
-isCanonicalT (n:ss') (T ss o v) =
-    o == 0 &&         -- Vector offset is 0
-    ss == ss' &&      -- All strides are normal
-    vLength v == n    -- The vector is the right size
-isCanonicalT _ _ = error "isCanonicalT: violated contract: no size"
 
 -- | The contiguous slice of its vector holding exactly the elements a view
 -- accesses: its start and its length, or NoRange; each function returning one

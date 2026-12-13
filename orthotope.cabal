@@ -73,7 +73,11 @@ library
 
 test-suite tests
   type: exitcode-stdio-1.0
-  ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial -Widentities -Wmissing-export-lists -Wpartial-fields -Wunused-packages -Wredundant-bang-patterns -Wredundant-strictness-flags
+  ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial
+                       -Widentities -Wmissing-export-lists -Wpartial-fields
+                       -Wunused-packages -Wredundant-bang-patterns
+                       -Wredundant-strictness-flags
+                       -rtsopts
   hs-source-dirs: tests bench
   main-is: Tests.hs
   include-dirs: bench
@@ -83,17 +87,17 @@ test-suite tests
   other-modules:       BenchRowsTest
                      , BenchViewsTest
                      , DynamicGTest
+                     , DynamicSTest
                      , DynamicTest
                      , DynamicUTest
-                     , DynamicSTest
+                     , RankedGTest
+                     , RankedSTest
                      , RankedTest
                      , RankedUTest
-                     , RankedSTest
-                     , RankedGTest
+                     , ShapedGTest
+                     , ShapedSTest
                      , ShapedTest
                      , ShapedUTest
-                     , ShapedSTest
-                     , ShapedGTest
                      , TypeAppTest
                      , Unspecialised
                      , Views
@@ -103,9 +107,6 @@ test-suite tests
                      , OpsShaped
                      , Rows
                      , Summed
-
-  ghc-options:
-    -Wall -rtsopts
 
   build-depends:
     base,
