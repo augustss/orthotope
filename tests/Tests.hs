@@ -14,19 +14,37 @@
 
 import Test.Framework (defaultMain)
 
+import qualified BenchRowsTest
+import qualified BenchViewsTest
+import qualified DynamicGTest
+import qualified DynamicSTest
 import qualified DynamicTest
 import qualified DynamicUTest
+import qualified RankedGTest
+import qualified RankedSTest
 import qualified RankedTest
 import qualified RankedUTest
+import qualified ShapedGTest
+import qualified ShapedSTest
 import qualified ShapedTest
 import qualified ShapedUTest
+import qualified TypeAppTest
 
 main :: IO ()
 main = defaultMain
   [ DynamicTest.test
+  , DynamicSTest.test
   , DynamicUTest.test
+  , DynamicGTest.test
   , RankedTest.test
+  , RankedSTest.test
   , RankedUTest.test
+  , RankedGTest.test
   , ShapedTest.test
+  , ShapedSTest.test
   , ShapedUTest.test
+  , ShapedGTest.test
+  , TypeAppTest.test
+  , BenchViewsTest.test
+  , BenchRowsTest.test
   ]

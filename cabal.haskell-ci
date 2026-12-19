@@ -1,0 +1,13 @@
+github-patches: .github/haskell-ci.patch
+timeout-minutes: 180
+-- Compiling the tests under the 3 GB heap that Haskell-CI gives GHC by
+-- default, 9.0.2 and 9.2.8 ran out of simplifier ticks in ShapedTest, 9.4.8
+-- panicked in ShapedTest and RankedTest, and 8.10.7 overflowed the heap in
+-- bench/OpsRanked.hs.
+tests: >=9.6
+-- The benchmark runs as a smoke test of one row a family, its timings on CI
+-- measuring nothing (.github/haskell-ci.patch).  It builds the modules of
+-- bench/ that the tests build, so it builds on the same GHCs.
+benchmarks: >=9.6
+-- Haddock builds the library's documentation alone, the only one published.
+haddock-components: libs

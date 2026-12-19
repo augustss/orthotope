@@ -19,8 +19,8 @@ dimensions. E.g. the array shape `[2,3]` is a 2x3 matrix (2 rows, 3
 columns), and the shape `[]` is a single value (a scalar).
 The number of dimensions is called the *rank* of the array.
 
-The shape may or may not be part of the type, depending on which version of the
-API you use.
+The shape may or may not be part of the type, depending on which variant
+of the API you use.
 
 ## API variants
 
@@ -40,7 +40,7 @@ the underlying storage is.
     statically. E.g., `Array [2,3] Float` is the type of 2x3 arrays of `Float`.
 
 Converting between these types is cheap since they all share the same underlying
-trepresentation.
+representation.
 
 ### Storage
 
@@ -64,6 +64,50 @@ The library API is mostly structural operations, i.e., operations that
 treat the elements in a uniform way.  For more algorithmic operations,
 e.g., matrix multiplication, we suggest using a different library,
 like `hmatrix`.
+
+### Errors
+
+An operation of the array modules either returns its result or fails
+with an error naming an operation whose documented check failed: the operation
+itself, as in `reshape: size mismatch ([2,3],[5])`, even where a helper makes
+the check for it, or an operation it called, and never a helper the modules do
+not export. Such a failure breaks no contract: the error is the operation's
+result, and its documentation says when it occurs, with "Fails if"
+or with "must". The error's call stack reaches the line that called
+the operation where the error names it, or names the operation of the same name
+in another module that it wraps; where the error names an operation it called,
+the stack may stop at a line inside the operation. Some failures hold throughout
+and go unsaid: a shape with a negative extent or with more elements
+than an `Int` counts, extents or paddings summing past `maxBound`, and,
+in the `Ranked` modules, a rank other than the one the types give.
+In the `Shaped` modules a shape also fails if any inner part of it,
+the dimensions from some one inward, has more elements than an `Int` counts,
+though an outer extent of 0 leaves the shape none: the type
+`'[0, 4611686018427387904, 4]` fails for its rows
+of `'[4611686018427387904, 4]`, where `Dynamic` accepts the shape
+`[0, 4611686018427387904, 4]`. The `Shaped` modules check most arguments
+in their types instead. A number past `maxBound` in a `Shaped` or `Ranked` type
+fails where it is read. Unless the operation checks it itself, such a shape
+or number fails in the `Shape` class or a function beside it, with an error
+that names `Shape` rather than the operation and, for a shape, a call stack
+that stops in `Shape`. An operation makes these checks before it returns,
+so no array an operation returns has a shape that fails.
+
+The functions of `Data.Array.Internal` have contracts, which the operations
+establish before calling them. A call that breaks one is a bug, in orthotope
+or in code calling that module directly; where it is caught, the error names
+the function whose contract it is and says `violated contract`.
+
+### Evaluation
+
+A view, such as `index`, `slice` or `transpose` makes, shares its argument's
+vector, and so can `toVector` and `normalize` where the elements fill one part
+of the vector in order, and an operation that returns its argument or a part
+of it, such as `pad` with no padding or `concatOuter` of one array. Such
+an array keeps the vector it shares alive, the elements outside it included,
+unevaluated as they are and with whatever they reference: `force` copies
+the array's own elements into a vector of their own, and in the boxed modules
+`rnf` evaluates only those.
 
 ### Examples using `Dynamic`
 
@@ -90,11 +134,10 @@ fromList [2,3] [1,2,3,4,5,6]
 6
 ```
 
-Arrays can be pretty printed.  They are shown in the APL way:
-The innermost dimension on a line, the next dimension vertically,
-the next dimension vertically with an empty line in between, and so on.
-Normally there is a box drawn around the array, but this can be changed by lowering
-pretty printing level to `pPrintPrec`.
+Arrays can be pretty printed.  They are shown in the APL way: The innermost
+dimension on a line, the next dimension vertically, the next dimension
+vertically with an empty line in between, and so on.  Normally a box is drawn
+around the array; `pPrintPrec` at a level below `prettyNormal` draws none.
 
 ```
 > pp m
@@ -151,7 +194,7 @@ Indexing into an array removes the outermost dimension of it by selecting a suba
 └──┘
 ```
 
-The `scalar` and `unScalar` functions can be used to convert an element to/from and array.
+The `scalar` and `unScalar` functions can be used to convert an element to/from an array.
 ```
 > :type scalar 42
 scalar 42 :: Num a => Array a
@@ -261,7 +304,7 @@ to use a function "deeper down".
 └───────────┘
 ```
 
-To reduce along some dimension(s) that are not the innermost we can make them innermost by transpostion.
+To reduce along some dimension(s) that are not the innermost we can make them innermost by transposition.
 So to sum the columns:
 ```
 > pp $ rerank 2 (reduce (+) 0) $ transpose [0,2,1] a
@@ -312,7 +355,7 @@ Numeric constants are automatically of the right shape.
 ┌────────┐
 │14 16 18│
 └────────┘
-> pp $ a + a
+> pp $ m + m
 ┌───────────┐
 │ 2  4  6  8│
 │10 12 14 16│
@@ -324,11 +367,11 @@ Numeric constants are automatically of the right shape.
 └───────────┘
 ```
 
-What is value arguments for `Dynamic` arrays sometimes turn into type arguments
+Value arguments for `Dynamic` arrays sometimes turn into type arguments
 for shaped arrays.
 
 ```
-> pp $ reshape @[3,8] a
+> pp $ reshape @[3,8] m
 ┌───────────────────────┐
 │ 1  2  3  4  5  6  7  8│
 │ 9 10 11 12 13 14 15 16│
@@ -336,3 +379,31 @@ for shaped arrays.
 └───────────────────────┘
 ```
 
+## Tests and benchmark
+
+`cabal test` runs the test suite, whose top-level groups are `Dynamic`,
+`DynamicS`, `DynamicU`, `DynamicG`, the same four of `Ranked` and of `Shaped`,
+`TypeApp`, `BenchViews` and `BenchRows`. The option `-t` selects the tests whose
+name, or that of a group they are in, contains the text given: `-t Ranked`
+selects `RankedS`, `RankedU` and `RankedG` too, the rows of `BenchRows` named
+for them and the cases of `BenchViews` named for `Ranked`, in its groups
+`specialisation` and `walks`. `-l` lists the tests.
+
+```
+cabal test --test-options='-t BenchViews'
+```
+
+`cabal bench` runs the benchmark `specialisation`, which prints the time and
+the bytes allocated of each operation of the array modules, at each vector
+kind, size and view, the calls written as a client writes them. It is for
+checking what a change of the library costs a client: its bytes compare
+exactly between two builds, its times do not. Arguments select rows by name,
+and a run without them takes long.
+
+```
+cabal bench specialisation --benchmark-options='/small/'
+```
+
+Its options, among them instruction counts of its cells and comparisons
+of two builds, are described with recipes in the header comment of
+`bench/Specialisation.hs`, and `--help` lists them.

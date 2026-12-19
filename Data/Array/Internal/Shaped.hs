@@ -30,25 +30,28 @@
 module Data.Array.Internal.Shaped(
   Array(..), Shape(..), Size, Rank, Vector, ShapeL,
   Window, Stride, Permute, Permutation, ValidDims,
+  Broadcast,
   size, shapeL, rank,
   toList, fromList, toVector, fromVector,
-  normalize,
+  normalize, force,
   scalar, unScalar, constant,
   reshape, stretch, stretchOuter, transpose,
   index, pad,
-  mapA, zipWithA, zipWith3A,
-  append,
+  mapA, zipWithA, zipWith3A, zipWith4A, zipWith5A,
+  append, concatOuter,
   ravel, unravel,
-  window, stride,
+  window, stride, rotate,
   slice, rerank, rerank2, rev,
   reduce, foldrA, traverseA,
   allSameA,
-  sumA, productA, minimumA, maximumA,
+  sumA, productA, maximumA, minimumA,
   anyA, allA,
   broadcast,
+  update,
   generate, iterateN, iota,
   ) where
-import Control.DeepSeq
+import Control.DeepSeq hiding (force)
+import Data.Coerce(coerce)
 import Data.Data(Data)
 import qualified Data.Vector as V
 import GHC.Generics(Generic)
@@ -59,14 +62,16 @@ import Text.PrettyPrint.HughesPJClass hiding ((<>))
 
 import Data.Array.Internal.Dynamic()  -- Vector instance
 import qualified Data.Array.Internal.ShapedG as G
-import Data.Array.Internal(ShapeL, Vector)
+import Data.Array.Internal(ShapeL, Vector, rnfViewT)
 import Data.Array.Internal.Shape
 
 type role Array nominal nominal
 newtype Array sh a = A { unA :: G.Array sh V.Vector a }
   deriving (Pretty, Generic, Data)
 
-instance NFData a => NFData (Array sh a)
+instance (NFData a, Shape sh) => NFData (Array sh a) where
+  {-# INLINABLE rnf #-}
+  rnf (A a@(G.A t)) = rnfViewT (G.shapeL a) t
 
 instance (Show a, Shape sh) => Show (Array sh a) where
   showsPrec p = showsPrec p . unA
@@ -95,9 +100,9 @@ shapeL :: (Shape sh) => Array sh a -> ShapeL
 shapeL = G.shapeL . unA
 
 -- | The rank of an array, i.e., the number of dimensions it has,
--- which is the @n@ in @Array n a@.
+-- which is the length of @sh@ in @Array sh a@.
 -- O(1) time.
-rank :: (Shape sh, KnownNat (Rank sh)) => Array sh a -> Int
+rank :: KnownNat (Rank sh) => Array sh a -> Int
 rank = G.rank . unA
 
 -- | Index into an array.  Fails if the index is out of bounds.
@@ -118,32 +123,51 @@ fromList = A . G.fromList
 
 -- | Convert to a vector with the elements in the linearization order.
 -- O(n) or O(1) time (the latter if the vector is already in the linearization order).
+-- The O(1) result can be a slice of a larger vector, which it keeps alive;
+-- 'force' the array first to get a vector of just its elements.
 toVector :: (Shape sh) => Array sh a -> V.Vector a
 toVector = G.toVector . unA
 
 -- | Convert from a vector with the elements given in the linearization order.
--- Fails if the given shape does not have the same number of elements as the list.
+-- Fails if the given shape does not have the same number of elements as the
+-- vector.
 -- O(1) time.
 fromVector :: forall sh a . (HasCallStack, Shape sh) => V.Vector a -> Array sh a
 fromVector = A . G.fromVector
 
 -- | Make sure the underlying vector is in the linearization order.
+-- Where the elements already lie in that order in one part of the vector,
+-- the result keeps that part without copying it, and so keeps the whole
+-- vector alive; 'force' copies them out.
 -- This is semantically an identity function, but can have big performance
 -- implications.
 -- O(n) or O(1) time.
 normalize :: (Shape sh) => Array sh a -> Array sh a
 normalize = A . G.normalize . unA
 
--- | Change the shape of an array.  Fails if the arrays have different number of elements.
+-- | Copy the elements of the array into a vector of their own, in the
+-- linearization order, sharing no storage with another array.  This is
+-- especially useful for a view of a large array, such as @'index' a 0@,
+-- which keeps the whole vector of @a@ alive, the elements it does not show
+-- included: forcing it copies just its own elements and allows the large
+-- vector to be garbage collected, if nothing else refers to it.
+-- O(n) time.
+force :: (Shape sh) => Array sh a -> Array sh a
+force = A . G.force . unA
+
+-- | Change the shape of an array.  Type error if the arrays have different
+-- number of elements.
 -- O(n) or O(1) time.
 reshape :: forall sh' sh a . (Shape sh, Shape sh', Size sh ~ Size sh') =>
            Array sh a -> Array sh' a
 reshape = A . G.reshape . unA
 
--- | Change the size of dimensions with size 1.  These dimension can be changed to any size.
--- All other dimensions must remain the same.
+-- | Change the size of dimensions with size 1.  These dimensions can be changed
+-- to any size.
+-- All other dimensions, which the types check, remain the same.
 -- O(1) time.
-stretch :: forall sh' sh a . (Shape sh, Shape sh', ValidStretch sh sh') => Array sh a -> Array sh' a
+stretch :: forall sh' sh a . (Shape sh', ValidStretch sh sh') =>
+           Array sh a -> Array sh' a
 stretch = A . G.stretch . unA
 
 -- | Change the size of the outermost dimension by replication.
@@ -184,41 +208,75 @@ instance (Shape sh) => Applicative (Array sh) where
   pure = constant
   (<*>) = zipWithA ($)
 
--- | Map over the array elements.
+-- | Combine the elements of two arrays.
 -- O(n) time.
 zipWithA :: (Shape sh) => (a -> b -> c) -> Array sh a -> Array sh b -> Array sh c
 zipWithA f a b = A $ G.zipWithA f (unA a) (unA b)
 
--- | Map over the array elements.
+-- | Combine the elements of three arrays.
 -- O(n) time.
 zipWith3A :: (Shape sh) => (a -> b -> c -> d) -> Array sh a -> Array sh b -> Array sh c -> Array sh d
 zipWith3A f a b c = A $ G.zipWith3A f (unA a) (unA b) (unA c)
 
+-- | Combine the elements of four arrays.
+-- O(n) time.
+zipWith4A :: (Shape sh) =>
+             (a -> b -> c -> d -> e) -> Array sh a -> Array sh b -> Array sh c
+             -> Array sh d -> Array sh e
+zipWith4A f a b c d = A $ G.zipWith4A f (unA a) (unA b) (unA c) (unA d)
+
+-- | Combine the elements of five arrays.
+-- O(n) time.
+zipWith5A :: (Shape sh) =>
+             (a -> b -> c -> d -> e -> f) -> Array sh a -> Array sh b
+             -> Array sh c -> Array sh d -> Array sh e -> Array sh f
+zipWith5A f a b c d e =
+  A $ G.zipWith5A f (unA a) (unA b) (unA c) (unA d) (unA e)
+
 -- | Pad each dimension on the low and high side with the given value.
 -- O(n) time.
+-- With no padding, the result is the array itself, sharing its vector; 'force'
+-- copies it out.
 pad :: forall ps sh' sh a . (HasCallStack, Padded ps sh sh', Shape sh) =>
        a -> Array sh a -> Array sh' a
 pad v = A . G.pad @ps v . unA
 
 -- | Do an arbitrary array transposition.
--- Fails if the transposition argument is not a permutation of the numbers
--- [0..r-1], where r is the rank of the array.
+-- The transposition argument, which its type checks, is a permutation of the
+-- numbers [0..l-1] for an l no greater than the rank of the array, whose l
+-- outermost dimensions it permutes.
 -- O(1) time.
 transpose :: forall is sh a .
-             (Permutation is, Rank is <= Rank sh, Shape sh, Shape is, KnownNat (Rank sh)) =>
+             (HasCallStack, Permutation is, Rank is <= Rank sh, Shape sh,
+              Shape is, KnownNat (Rank sh)) =>
              Array sh a -> Array (Permute is sh) a
 transpose = A . G.transpose @is . unA
 
 -- | Append two arrays along the outermost dimension.
--- All dimensions, except the outermost, must be the same.
+-- All dimensions but the outermost, which the types check, are the same.
 -- O(n) time.
+-- Where one array's outer extent is 0, the result is the other itself, sharing
+-- its vector; 'force' copies it out.
 append :: (Shape sh, KnownNat m, KnownNat n, KnownNat (m+n)) =>
           Array (m ': sh) a -> Array (n ': sh) a -> Array (m+n ': sh) a
 append x y = A $ G.append (unA x) (unA y)
 
--- | Turn a rank-1 array of arrays into a single array by making the outer array into the outermost
--- dimension of the result array.  All the arrays must have the same shape.
+-- | Concatenate a number of arrays into a single array.
+-- Fails if the outer extents of the arrays do not sum to that of the result.
 -- O(n) time.
+-- Of one array, the result is that array itself, sharing its vector; 'force'
+-- copies it out.
+concatOuter :: forall m n sh a .
+               (HasCallStack, KnownNat m, KnownNat n, Shape sh) =>
+               [Array (n ': sh) a] -> Array (m ': sh) a
+concatOuter = A . G.concatOuter @m @n . coerce
+
+-- | Turn a rank-1 array of arrays into a single array by making the outer array into the outermost
+-- dimension of the result array.  All the arrays have the same shape, which
+-- the types check.
+-- O(n) time.
+-- Of one array, the result is a view of it, sharing its vector; 'force' copies
+-- it out.
 ravel :: (Shape sh, KnownNat s) =>
          Array '[s] (Array sh a) -> Array (s:sh) a
 ravel = A . G.ravel . G.mapA unA . unA
@@ -234,9 +292,15 @@ unravel = A . G.mapA A . G.unravel . unA
 -- E.g., if the shape of the array is @[10,12,8]@ and
 -- the window size is @[3,3]@ then the resulting array will have shape
 -- @[8,10,3,3,8]@.
+--
+-- E.g., @window \@'[2] (fromList \@'[4] [1,2,3,4]) == fromList \@'[3,2] [1,2,
+-- 2,3, 3,4]@
 -- O(1) time.
+--
+-- If the window type parameter @ws = '[w1,...,wk]@ and @wa = window \@ws a@
+-- then @wa `index` i1 ... `index` ik == slice \@'[ '(i1,w1),...,'(ik,wk)] a@.
 window :: forall ws sh' sh a .
-          (Window ws sh sh', KnownNat (Rank ws)) =>
+          (Window ws sh sh', KnownNat (Rank ws), Shape sh') =>
           Array sh a -> Array sh' a
 window = A . G.window @ws . unA
 
@@ -249,11 +313,24 @@ stride :: forall ts sh' sh a .
           Array sh a -> Array sh' a
 stride = A . G.stride @ts . unA
 
+-- | Rotate the array k times along the d'th dimension.
+-- E.g., if the array shape is @[2, 3, 2]@, d is 1, and k is 4,
+-- the resulting shape will be @[2, 4, 3, 2]@.
+-- May fail if the result has more than half of 'maxBound' elements.
+-- With k = 1, or along a dimension the array broadcasts, the result is a view
+-- of the array, sharing its vector; 'force' copies it out.
+rotate :: forall d k sh a .
+          (HasCallStack, KnownNat d, KnownNat k, Shape sh,
+           d + 1 <= Rank sh, Shape (Take d sh ++ (k ': Drop d sh))) =>
+          Array sh a -> Array (Take d sh ++ (k ': Drop d sh)) a
+rotate = A . G.rotate @d @k . unA
+
 -- | Extract a slice of an array.
--- The first argument is a list of (offset, length) pairs.
--- The length of the slicing argument must not exceed the rank of the array.
--- The extracted slice must fall within the array dimensions.
--- E.g. @slice [1,2] (fromList [4] [1,2,3,4]) == [2,3]@.
+-- The first type argument is a list of (offset, length) pairs.
+-- The slicing argument, which its type checks, is no longer than the rank of
+-- the array, and the extracted slice falls within the array dimensions.
+-- E.g. @slice \@'[ '(1,2)] (fromList \@'[4] [1,2,3,4]) == fromList \@'[2]
+-- [2,3]@.
 -- O(1) time.
 slice :: forall sl sh' sh a .
          (Slice sl sh sh') =>
@@ -262,8 +339,10 @@ slice = A . G.slice @sl . unA
 
 -- | Apply a function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
--- The /n/ must not exceed the rank of the array.
+-- The /n/, which the types check, does not exceed the rank of the array.
 -- O(n) time.
+-- Over one outer index, the result is a view of the function's result,
+-- sharing its vector; 'force' copies it out.
 rerank :: forall n i o sh a b .
           (Drop n sh ~ i, Shape sh, KnownNat n, Shape o, Shape (Take n sh ++ o)) =>
           (Array i a -> Array o b) -> Array sh a -> Array (Take n sh ++ o) b
@@ -271,16 +350,19 @@ rerank f = A . G.rerank @n (unA . f . A) . unA
 
 -- | Apply a two-argument function to the subarrays /n/ levels down and make
 -- the results into an array with the same /n/ outermost dimensions.
--- The /n/ must not exceed the rank of the array.
+-- The /n/, which the types check, does not exceed the rank of each array.
 -- O(n) time.
+-- Over one outer index, the result is a view of the function's result,
+-- sharing its vector; 'force' copies it out.
 rerank2 :: forall n i o sh a b c .
            (Drop n sh ~ i, Shape sh, KnownNat n, Shape o, Shape (Take n sh ++ o)) =>
            (Array i a -> Array i b -> Array o c) -> Array sh a -> Array sh b -> Array (Take n sh ++ o) c
 rerank2 f ta tb = A $ G.rerank2 @n (\ a b -> unA $ f (A a) (A b)) (unA ta) (unA tb)
 
 -- | Reverse the given dimensions, with the outermost being dimension 0.
+-- Fails if a dimension is given twice.
 -- O(1) time.
-rev :: forall rs sh a . (ValidDims rs sh, Shape rs, Shape sh) =>
+rev :: forall rs sh a . (HasCallStack, ValidDims rs sh, Shape rs, Shape sh) =>
        Array sh a -> Array sh a
 rev = A . G.rev @rs . unA
 
@@ -290,17 +372,18 @@ rev = A . G.rev @rs . unA
 reduce :: (Shape sh) => (a -> a -> a) -> a -> Array sh a -> Array '[] a
 reduce f z = A . G.reduce f z . unA
 
--- | Constrained version of 'foldr' for Arrays.
+-- | 'foldr' for Arrays, as the modules with constrained elements have it.
 --
 -- Note that this 'Array' actually has 'Traversable' anyway.
 foldrA :: (Shape sh) => (a -> b -> b) -> b -> Array sh a -> b
 foldrA f z = G.foldrA f z . unA
 
--- | Constrained version of 'traverse' for Arrays.
+-- | 'traverse' for Arrays, as the modules with constrained elements have it.
 --
 -- Note that this 'Array' actually has 'Traversable' anyway.
 traverseA
-  :: (Applicative f, Shape sh) => (a -> f b) -> Array sh a -> f (Array sh b)
+  :: forall sh a b f . (Applicative f, Shape sh)
+  => (a -> f b) -> Array sh a -> f (Array sh b)
 traverseA f = fmap A . G.traverseA f . unA
 
 -- | Check if all elements of the array are equal.
@@ -311,22 +394,28 @@ instance (Shape sh, Arbitrary a) => Arbitrary (Array sh a) where arbitrary = A <
 
 -- | Sum of all elements.
 {-# INLINE sumA #-}
-sumA :: (Num a, Shape sh) => Array sh a -> a
+sumA :: forall sh a . (Num a, Shape sh) => Array sh a -> a
 sumA = G.sumA . unA
 
 -- | Product of all elements.
 {-# INLINE productA #-}
-productA :: (Num a, Shape sh) => Array sh a -> a
+productA :: forall sh a . (Num a, Shape sh) => Array sh a -> a
 productA = G.productA . unA
 
 -- | Maximum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 {-# INLINE maximumA #-}
-maximumA :: (Ord a, Shape sh, 1 <= Size sh) => Array sh a -> a
+maximumA :: forall sh a . (Ord a, Shape sh, 1 <= Size sh) => Array sh a -> a
 maximumA = G.maximumA . unA
 
 -- | Minimum of all elements.
+-- Of elements that compare equal, as @0.0@ and @-0.0@ do, the one returned
+-- depends on the array's layout, and so does which pairs of elements it
+-- compares, an element with itself among them.
 {-# INLINE minimumA #-}
-minimumA :: (Ord a, Shape sh, 1 <= Size sh) => Array sh a -> a
+minimumA :: forall sh a . (Ord a, Shape sh, 1 <= Size sh) => Array sh a -> a
 minimumA = G.minimumA . unA
 
 -- | Test if the predicate holds for any element.
@@ -341,14 +430,23 @@ allA p = G.allA p . unA
 
 -- | Put the dimensions of the argument into the specified dimensions,
 -- and just replicate the data along all other dimensions.
--- The list of dimensions indicies must have the same rank as the argument array
--- and it must be strictly ascending.
+-- The list of dimension indices, which its type checks, is as long as the
+-- argument array's rank and strictly ascending.
 {-# INLINE broadcast #-}
 broadcast :: forall ds sh' sh a .
              (Shape sh, Shape sh',
               G.Broadcast ds sh sh') =>
              Array sh a -> Array sh' a
 broadcast = A . G.broadcast @ds @sh' @sh . unA
+
+-- | Update the array at the specified indices to the associated value.
+-- Fails if an index is out of bounds or not of the array's rank.
+-- With no updates, the result is the array itself, sharing its vector; 'force'
+-- copies it out.
+{-# INLINE update #-}
+update :: (HasCallStack, Shape sh) =>
+          Array sh a -> [([Int], a)] -> Array sh a
+update a = A . G.update (unA a)
 
 -- | Generate an array with a function that computes the value for each index.
 {-# INLINE generate #-}
@@ -362,6 +460,7 @@ iterateN :: forall n a .
 iterateN f = A . G.iterateN f
 
 -- | Generate a vector from 0 to n-1.
+-- Each element is evaluated to weak head normal form as it is stored.
 {-# INLINE iota #-}
-iota :: (KnownNat n, Enum a, Num a) => Array '[n] a
+iota :: (KnownNat n, Num a) => Array '[n] a
 iota = A G.iota

@@ -1,5 +1,5 @@
 name:                orthotope
-version:             0.1.8.0
+version:             0.2.0.0
 synopsis:            Multidimensional arrays inspired by APL
 license:             Apache
 license-file:        LICENSE
@@ -17,8 +17,9 @@ extra-source-files:
       CHANGELOG.md
       LICENSE
       README.md
+      bench/*.inc
 
-tested-with:         GHC ==8.10.7 || ==9.0.2 || ==9.2.8 || ==9.4.8 || ==9.6.7 || ==9.8.4 || ==9.10.3 || ==9.12.2 || ==9.14.1
+tested-with:         GHC ==8.10.7 || ==9.0.2 || ==9.2.8 || ==9.4.8 || ==9.6.7 || ==9.8.4 || ==9.10.3 || ==9.12.2 || ==9.14.2
 
 source-repository head
     type:     git
@@ -28,6 +29,10 @@ library
   hs-source-dirs:      .
   ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial -Widentities -Wmissing-export-lists -Wpartial-fields -Wunused-packages -Wredundant-bang-patterns -Wredundant-strictness-flags
 -- -Wredundant-constraints -Wterm-variable-capture -Wmissed-specialisations
+-- -Wredundant-constraints also reports constraints that stay: the contexts of
+-- Shape.hs's classes without methods, those, such as Size sh ~ Size sh',
+-- that check or fix a signature's types or limit a stub instance, and
+-- compareT's Ord a, the counterpart of equalT's Eq a.
 --  if impl(ghc >= 9.8)
 --      ghc-options: -Wmissing-role-annotations
   exposed-modules:     Data.Array.Convert
@@ -62,7 +67,7 @@ library
                      , Data.Array.Internal.ShapedU
 
   build-depends:       base             >= 4.12 && < 4.23,
-                       QuickCheck       >= 2.14.3 && < 2.18,
+                       QuickCheck       >= 2.14.3 && < 2.20,
                        deepseq          >= 1.4.4 && < 1.7,
                        pretty           >= 1.1.3 && < 1.2,
                        dlist            >= 1.0 && < 1.1,
@@ -72,30 +77,74 @@ library
 
 test-suite tests
   type: exitcode-stdio-1.0
-  ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial -Widentities -Wmissing-export-lists -Wpartial-fields -Wunused-packages -Wredundant-bang-patterns -Wredundant-strictness-flags
-  hs-source-dirs: tests
+  ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial
+                       -Widentities -Wmissing-export-lists -Wpartial-fields
+                       -Wunused-packages -Wredundant-bang-patterns
+                       -Wredundant-strictness-flags
+                       -rtsopts
+  hs-source-dirs: tests bench
   main-is: Tests.hs
+  include-dirs: bench
 
   default-language:    Haskell2010
 
-  other-modules:       DynamicTest
-                     , DynamicUTest
+  other-modules:       BenchRowsTest
+                     , BenchViewsTest
+                     , DynamicGTest
                      , DynamicSTest
+                     , DynamicTest
+                     , DynamicUTest
+                     , RankedGTest
+                     , RankedSTest
                      , RankedTest
                      , RankedUTest
-                     , RankedSTest
+                     , ShapedGTest
+                     , ShapedSTest
                      , ShapedTest
                      , ShapedUTest
-                     , ShapedSTest
-
-  ghc-options:
-    -Wall -rtsopts
+                     , TypeAppTest
+                     , Unspecialised
+                     , Views
+                     , Call
+                     , OpsDynamic
+                     , OpsRanked
+                     , OpsShaped
+                     , Rows
+                     , Summed
 
   build-depends:
     base,
     deepseq,
     orthotope,
-    vector,
+    primitive,
+    vector                     >= 0.13.2,
+    QuickCheck,
     HUnit                      >= 1.6.2 && < 1.7,
     test-framework             >= 0.8.2 && < 0.9,
-    test-framework-hunit       >= 0.3.0 && < 0.4
+    test-framework-hunit       >= 0.3.0 && < 0.4,
+    test-framework-quickcheck2 >= 0.3.0 && < 0.4
+
+benchmark specialisation
+  type:                exitcode-stdio-1.0
+  hs-source-dirs:      bench
+  main-is:             Specialisation.hs
+  other-modules:       Call
+                     , Cells
+                     , Compare
+                     , Counter
+                     , Harness
+                     , OpsDynamic
+                     , OpsRanked
+                     , OpsShaped
+                     , Rows
+                     , Summed
+  include-dirs:        bench
+  -- -with-rtsopts=-A32m times the library at a client's allocation area;
+  -- -rtsopts lets a run take further RTS options, such as -s.
+  ghc-options:         -Wall -Wno-unrecognised-warning-flags -Wno-x-partial
+                       -Widentities -Wmissing-export-lists -Wpartial-fields
+                       -Wunused-packages -Wredundant-bang-patterns
+                       -Wredundant-strictness-flags
+                       -rtsopts "-with-rtsopts=-A32m"
+  build-depends:       base, containers, deepseq, directory, orthotope, vector
+  default-language:    Haskell2010
